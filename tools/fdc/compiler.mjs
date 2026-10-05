@@ -140,6 +140,59 @@ export function flatten(graph, lib) {
   return out;
 }
 
+// ---------------------------------------------------------------- audition
+
+// A graph with inlets/outlets but no Audio Out (a library subgraph being
+// edited) is wrapped so it can be compiled and heard on its own: trig inlets
+// become Trigger In, other inlets Params, outlets Audio Outs. Returns
+// {graph, lib, prefix}; prefix maps compiled ids back to the graph's ids.
+export function wrapForAudition(graph, lib) {
+  const nodes = Object.values(graph.nodes || {});
+  const hasIo = nodes.some((n) => n.type && n.type.startsWith('io.'));
+  const { inlets, outlets } = subgraphPorts(graph);
+  if (hasIo || !outlets.length) return { graph, lib, prefix: '' };
+  const type = '__audition';
+  const lib2 = { ...lib, nodes: new Map(lib.nodes) };
+  lib2.nodes.set(type, { type, kind: 'subgraph', subgraph: graph.name || 'audition', graph,
+    inputs: inlets.map((i) => i.port), outputs: outlets.map((o) => o.port), props: {}, origin: 'audition' });
+  const w = { format: 'fd-graph/1', name: `${sanitize(graph.name || 'graph')}_audition`, nodes: { sub: { type } }, edges: [] };
+  for (const { port } of inlets) {
+    const id = `in_${sanitize(port.name)}`;
+    if (port.type === 'trig') {
+      w.nodes[id] = { type: 'io.trigger', props: { name: port.name } };
+      w.edges.push([`${id}.trig`, `sub.${port.name}`]);
+    } else {
+      const def = Number(port.default ?? 0);
+      const min = port.min ?? Math.min(0, def), max = port.max ?? Math.max(1, def);
+      w.nodes[id] = { type: 'io.param', props: { name: port.name, min, max, default: def, decimals: 3 } };
+      w.edges.push([`${id}.value`, `sub.${port.name}`]);
+    }
+  }
+  outlets.forEach(({ port }, k) => {
+    const id = `out_${k}`;
+    w.nodes[id] = { type: 'io.audio_out', props: { channel: k } };
+    w.edges.push([`sub.${port.name}`, `${id}.in`]);
+  });
+  return { graph: w, lib: lib2, prefix: 'sub__' };
+}
+
+// Compile for the editor: wraps for audition when needed and reports rates
+// under the ids of the graph being edited.
+export function compileForEditor(graph, lib, opts = {}) {
+  const a = wrapForAudition(graph, lib);
+  const r = compile(a.graph, a.lib, opts);
+  if (a.prefix) {
+    const rates = {};
+    for (const [k, v] of Object.entries(r.info.flatRates)) {
+      if (k.startsWith(a.prefix) && !k.slice(a.prefix.length).includes('__')) rates[k.slice(a.prefix.length)] = v;
+    }
+    r.info.nodeRates = rates;
+    r.info.audition = true;
+  }
+  r.audition = a;
+  return r;
+}
+
 // ---------------------------------------------------------------- compile
 
 export function compile(graph, lib, opts = {}) {
@@ -550,13 +603,18 @@ export function compile(graph, lib, opts = {}) {
   c.push('  for (int k = 0; k < kNumTriggers; ++k) trig_[k] = false;');
   c.push('}', '', `}  // namespace ${name}`, '}  // namespace fdgen', '');
 
-  // Per top-level node: the fastest rate any of its live parts runs at.
-  const nodeRates = {};
+  // Per node (top-level and flattened id): the fastest rate any of its live
+  // parts runs at.
+  const nodeRates = {}, flatRates = {};
+  const rank = { init: 0, control: 1, block: 2, audio: 3 };
+  const bump = (map, k, r) => {
+    if (!map[k] || rank[r] > rank[map[k]]) map[k] = r;
+  };
   for (const it of order) {
     const r = it.kind === 'block' ? 'block' : RATE_NAMES[it.rate];
-    const rank = { init: 0, control: 1, block: 2, audio: 3 };
-    const prev = nodeRates[it.node.top];
-    if (!prev || rank[r] > rank[prev]) nodeRates[it.node.top] = r;
+    bump(nodeRates, it.node.top, r);
+    const parts = it.node.id.split('__');
+    for (let k = 1; k <= parts.length; ++k) bump(flatRates, parts.slice(0, k).join('__'), r);
   }
 
   return {
@@ -570,6 +628,7 @@ export function compile(graph, lib, opts = {}) {
       audioIn: nAudioIn,
       audioOut: nAudioOut,
       nodeRates,
+      flatRates,
       stats: {
         flatNodes: flat.nodes.length,
         liveNodes: liveNodes.length,

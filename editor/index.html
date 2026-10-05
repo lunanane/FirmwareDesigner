@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FirmwareDesigner</title>
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<header id="bar">
+  <span class="brand">FirmwareDesigner</span>
+  <select id="graphList" title="Open graph"></select>
+  <button id="btnNew" title="New graph">New</button>
+  <button id="btnSave" title="Save (Ctrl+S)">Save</button>
+  <button id="btnSaveAs">Save as…</button>
+  <span class="sep"></span>
+  <button id="btnUp" title="Back to the graph this subgraph was opened from" hidden>&larr; Back</button>
+  <span id="crumbs"></span>
+  <span class="grow"></span>
+  <button id="btnLayout" title="Arrange nodes top-down">Arrange</button>
+  <button id="btnBuildNt">Build NT</button>
+  <button id="btnFlashNt">Push NT</button>
+  <button id="btnBuildAp">Build ArPlus</button>
+  <button id="btnFlashAp">Flash ArPlus</button>
+</header>
+
+<main>
+  <aside id="palette">
+    <input id="paletteSearch" type="search" placeholder="Search nodes…" autocomplete="off">
+    <div id="paletteList"></div>
+  </aside>
+
+  <section id="canvasWrap">
+    <svg id="canvas" tabindex="0">
+      <defs>
+        <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="1" class="gridDot"></circle>
+        </pattern>
+      </defs>
+      <rect id="bg" width="100%" height="100%" fill="url(#grid)"></rect>
+      <g id="world">
+        <g id="edges"></g>
+        <path id="wire" class="edge wire" d=""></path>
+        <g id="nodes"></g>
+      </g>
+    </svg>
+    <div id="legend">
+      <span class="rate init">init</span>
+      <span class="rate control">control</span>
+      <span class="rate audio">audio</span>
+      <span class="rate block">block</span>
+      <span class="hint">double-click: add node · drag output pin to input pin · Del: delete · double-click a subgraph to open it</span>
+    </div>
+    <div id="quickAdd" hidden>
+      <input id="quickSearch" type="search" placeholder="Add node…" autocomplete="off">
+      <div id="quickList"></div>
+    </div>
+  </section>
+
+  <aside id="side">
+    <div id="inspector"></div>
+    <div id="preview">
+      <div class="panelTitle">Preview <span id="previewStatus"></span></div>
+      <div class="row">
+        <button id="btnPlay">Play</button>
+        <label>BPM <input id="bpm" type="number" value="120" min="40" max="300"></label>
+        <label><input id="autoRender" type="checkbox" checked> live</label>
+      </div>
+      <canvas id="scope" width="300" height="70"></canvas>
+      <div id="steps"></div>
+      <div id="sliders"></div>
+    </div>
+  </aside>
+</main>
+
+<footer id="bottom">
+  <nav>
+    <button data-tab="log" class="on">Log</button>
+    <button data-tab="cpp">Generated C++</button>
+    <button data-tab="h">Header</button>
+    <span id="status"></span>
+  </nav>
+  <pre id="tab-log" class="tab"></pre>
+  <pre id="tab-cpp" class="tab" hidden></pre>
+  <pre id="tab-h" class="tab" hidden></pre>
+</footer>
+
+<script type="module" src="editor.js"></script>
+</body>
+</html>

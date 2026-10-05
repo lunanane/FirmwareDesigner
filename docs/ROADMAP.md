@@ -1,0 +1,96 @@
+# Roadmap
+
+What exists is the foundation:
+
+- the node contract;
+- the compiler;
+- three targets;
+- the editor;
+- the Plaits analog kick and snare, decomposed and proven exact.
+
+These are the next steps, in a sensible order.
+
+## Before the first hardware test
+
+- [ ] disting NT: load `plaits_drums.o` on the module. Check that it appears,
+      that the params and pages look right, that CV triggers are
+      sample-accurate, and that the MIDI notes work.
+- [ ] disting NT: report `sizeof(Patch)` (DTC) in the build log and warn above
+      a budget. The build should print it from a `static_assert`-style probe
+      object, or from `nm -S` on a sized symbol.
+- [ ] ArPlus: flash `plaits_drums.bin`. Check the gates, the pots, the LEDs,
+      and the CPU load (add the DWT meter from arplus-drums' `audio_path.cpp`
+      to the shell and print it over USB).
+
+## Library: more of Plaits, granular
+
+The vendored code only has the Plaits *drum* voices so far. For the other
+engines:
+
+1. Vendor the shared pieces from `pichenettes/eurorack` the same way as
+   before (see NODE_AUTHORING's porting checklist):
+   - `plaits/dsp/oscillator/*`: the polyBLEP oscillators, variable-shape,
+     string and formant oscillators;
+   - `plaits/dsp/fx/*`;
+   - `plaits/resources.cc` LUTs, only where they are needed.
+2. Wrap each engine whole as a block node, e.g. `plaits.va_native` and
+   `plaits.fm_native`. That immediately makes all 16 engines patchable.
+3. Decompose them into the generic nodes they are made of. Most engines are
+   2-4 oscillators plus a mix or waveshaper. The candidates:
+   - virtual analog;
+   - waveshaping (a slope oscillator into a waveshaper LUT);
+   - 2-op FM (two sine phasors with feedback);
+   - the formant/grain engine;
+   - the additive engine (a bank of sine oscillators);
+   - the swarm, string (Karplus with a delay node) and modal (an SVF bank)
+     engines.
+4. Each decomposition gets an equivalence test like the drums.
+
+New generic nodes this needs:
+
+- polyBLEP saw/square/triangle;
+- a delay line with an SDRAM/DRAM buffer (needs the arena, see below);
+- wavetable/LUT lookup;
+- a sample-and-hold;
+- an envelope follower;
+- a slew limiter;
+- crossfade and equal-power pan;
+- MIDI note to f0.
+
+## Compiler
+
+- [ ] **Memory regions.** Let nodes declare large buffers (`"memory": {"bytes":
+      "...", "region": "large"}`). Carve them from `fd::Arena` (DRAM on the NT,
+      SDRAM on Daisy) in `init()`. Delays, reverbs, Rumble and CombBody need
+      this.
+- [ ] **Control-rate change detection.** Recompute control items only when
+      their inputs changed, which helps graphs with many knob maths.
+- [ ] **UI rate.** A fourth rate for drawing nodes. On the NT these are
+      `draw()`/`customUi()`; on the ArPlus they run in the main loop. Values
+      cross from audio to UI through a latest-value register, never by locking.
+- [ ] **Explicit rate conversion.** Audio → control (sample and hold at the
+      block start, peak, or RMS) as nodes rather than errors.
+- [ ] **Voices.** A container for polyphony: N instances of a subgraph plus a
+      voice allocator.
+- [ ] **Parameter smoothing** as a per-param option on `io.param` (a linear
+      ramp per block, as arplus-drums does for 40 of its params).
+- [ ] **Enum params** (NT `kNT_unitEnum`, with a pot detent on the ArPlus) so
+      model selectors can be built.
+
+## Editor
+
+- [ ] Group selection into a new subgraph, and the reverse ("explode").
+- [ ] Show values live on wires (scope/meter probes taken from the host render).
+- [ ] Real-time host audio: stream from a long-running host process with
+      parameters sent over stdin, instead of render-and-loop. The patch code
+      stays the same; only the shell differs.
+- [ ] Copy and paste between graphs, comments, and colour groups.
+
+## Targets
+
+- [ ] Daisy Seed / Patch / Patch SM (generic) shells.
+- [ ] A VST3/CLAP or JUCE shell for DAW use.
+- [ ] Re-target arplus-drums: once memory regions and enum params exist, the
+      drum engine can be rebuilt as a graph of the existing voice nodes, and
+      `fdc build --target arplus` can replace the hand-written engine
+      dispatch.
