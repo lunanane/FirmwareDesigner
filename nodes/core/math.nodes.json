@@ -1,0 +1,99 @@
+{
+  "include": "fd/fd.h",
+  "nodes": [
+    {"type": "math.const", "label": "Const", "category": "Math", "doc": "A number.",
+     "inputs": [{"name": "value", "type": "float", "default": 1}],
+     "outputs": [{"name": "out", "type": "float", "expr": "{value}"}]},
+
+    {"type": "math.add", "label": "+", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} + {b})"}]},
+
+    {"type": "math.sub", "label": "-", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} - {b})"}]},
+
+    {"type": "math.mul", "label": "*", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 1}, {"name": "b", "type": "float", "default": 1}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} * {b})"}]},
+
+    {"type": "math.div", "label": "/", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 1}, {"name": "b", "type": "float", "default": 1}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} / {b})"}]},
+
+    {"type": "math.madd", "label": "a*b+c", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 1}, {"name": "b", "type": "float", "default": 1}, {"name": "c", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} * {b} + {c})"}]},
+
+    {"type": "math.min", "label": "min", "category": "Math", "doc": "std::min(a, b)",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 1}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({b} < {a} ? {b} : {a})"}]},
+
+    {"type": "math.max", "label": "max", "category": "Math", "doc": "std::max(a, b)",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} < {b} ? {b} : {a})"}]},
+
+    {"type": "math.clamp", "label": "clamp", "category": "Math", "doc": "stmlib CONSTRAIN(x, lo, hi)",
+     "inputs": [{"name": "x", "type": "float", "default": 0}, {"name": "lo", "type": "float", "default": 0}, {"name": "hi", "type": "float", "default": 1}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({x} < {lo} ? {lo} : ({x} > {hi} ? {hi} : {x}))"}]},
+
+    {"type": "math.neg", "label": "neg", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "(-{a})"}]},
+
+    {"type": "math.abs", "label": "abs", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "fabsf({a})"}]},
+
+    {"type": "math.rectify", "label": "rectify", "category": "Math", "doc": "x < 0 ? 0 : x",
+     "inputs": [{"name": "x", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({x} < 0.0f ? 0.0f : {x})"}]},
+
+    {"type": "math.crossfade", "label": "xfade", "category": "Math", "doc": "a + (b - a) * t",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}, {"name": "t", "type": "float", "default": 0.5}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} + ({b} - {a}) * {t})"}]},
+
+    {"type": "math.select", "label": "select", "category": "Math", "doc": "cond ? a : b",
+     "inputs": [{"name": "cond", "type": "bool", "default": false}, {"name": "a", "type": "float", "default": 1}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({cond} ? {a} : {b})"}]},
+
+    {"type": "math.less", "label": "<", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "bool", "expr": "({a} < {b})"}]},
+
+    {"type": "math.semitones_to_ratio", "label": "st->ratio", "category": "Math",
+     "doc": "2^(x/12) via stmlib's pitch tables (x in -128..127).",
+     "include": "stmlib/dsp/units.h",
+     "sources": ["third_party/mi_drums/stmlib/dsp/units.cc"],
+     "inputs": [{"name": "x", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "stmlib::SemitonesToRatio({x})"}]},
+
+    {"type": "math.note_to_f0", "label": "note->f0", "category": "Math",
+     "doc": "MIDI note to normalised frequency (Hz / sample rate).",
+     "include": "stmlib/dsp/units.h",
+     "sources": ["third_party/mi_drums/stmlib/dsp/units.cc"],
+     "inputs": [{"name": "note", "type": "float", "default": 48}],
+     "outputs": [{"name": "out", "type": "float", "expr": "(440.0f * stmlib::SemitonesToRatio({note} - 69.0f) / ctx_.sampleRate)"}]},
+
+    {"type": "math.hz_to_f0", "label": "Hz->f0", "category": "Math", "doc": "Hz / sample rate",
+     "inputs": [{"name": "hz", "type": "float", "default": 100}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({hz} / ctx_.sampleRate)"}]},
+
+    {"type": "core.sample_rate", "label": "Sample Rate", "category": "Core", "rate": "init",
+     "inputs": [],
+     "outputs": [{"name": "sr", "type": "float", "expr": "ctx_.sampleRate"}]},
+
+    {"type": "conv.to_float", "label": "bool->float", "category": "Core",
+     "inputs": [{"name": "x", "type": "bool", "default": false}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({x} ? 1.0f : 0.0f)"}]},
+
+    {"type": "shaper.soft_clip", "label": "Soft Clip", "category": "Shaper", "doc": "stmlib::SoftClip (rational, +-3 limit)",
+     "include": "stmlib/dsp/dsp.h",
+     "inputs": [{"name": "x", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "stmlib::SoftClip({x})"}]},
+
+    {"type": "shaper.tanh", "label": "tanh", "category": "Shaper",
+     "inputs": [{"name": "x", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "float", "expr": "tanhf({x})"}]}
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "format": "fd-graph/1",
+  "name": "mode_resonator",
+  "doc": "One shell mode of the Plaits analog snare: a band-pass SVF plus a little of the excitation leaking past it, scaled by the mode gain. gain * (bp(exc) + exc * leak).",
+  "export": {
+    "type": "plaits.mode_resonator",
+    "label": "Mode Resonator",
+    "category": "Plaits",
+    "doc": "Band-pass resonator with excitation leak: gain * (svf_bp(exc) + exc * leak). Used 5x by the analog snare."
+  },
+  "nodes": {
+    "exc":   {"type": "graph.inlet", "props": {"name": "exc", "order": 0}},
+    "f":     {"type": "graph.inlet", "props": {"name": "f", "default": 0.01, "max": 0.49, "order": 1}},
+    "q":     {"type": "graph.inlet", "props": {"name": "q", "default": 10, "max": 1000, "order": 2}},
+    "gain":  {"type": "graph.inlet", "props": {"name": "gain", "default": 1, "max": 8, "order": 3}},
+    "leak":  {"type": "graph.inlet", "props": {"name": "leak", "default": 0, "order": 4}},
+    "svf":   {"type": "filter.svf", "props": {"approx": "FAST"}},
+    "exc_leak": {"type": "math.mul"},
+    "sum":   {"type": "math.add"},
+    "scaled":{"type": "math.mul"},
+    "out":   {"type": "graph.outlet", "props": {"name": "out"}}
+  },
+  "edges": [
+    ["f.out", "svf.f"],
+    ["q.out", "svf.q"],
+    ["exc.out", "svf.in"],
+    ["exc.out", "exc_leak.a"],
+    ["leak.out", "exc_leak.b"],
+    ["svf.bp", "sum.a"],
+    ["exc_leak.out", "sum.b"],
+    ["gain.out", "scaled.a"],
+    ["sum.out", "scaled.b"],
+    ["scaled.out", "out.value"]
+  ]
+}

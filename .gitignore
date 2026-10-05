@@ -1,0 +1,5 @@
+build/
+fd.config.json
+node_modules/
+*.wav
+

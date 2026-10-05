@@ -1,0 +1,58 @@
+{
+  "nodes": [
+    {"type": "io.param", "label": "Param", "category": "IO", "builtin": true,
+     "doc": "A patch parameter: a knob on the device (disting NT parameter, ArPlus pot) or a slider in the preview.",
+     "props": {
+       "name": {"type": "string", "default": "Param"},
+       "min": {"type": "float", "default": 0},
+       "max": {"type": "float", "default": 1},
+       "default": {"type": "float", "default": 0.5},
+       "unit": {"type": "enum", "options": ["none", "percent", "hz", "semitones", "db", "ms", "seconds", "volts"], "default": "none"},
+       "decimals": {"type": "int", "default": 2}
+     },
+     "inputs": [],
+     "outputs": [{"name": "value", "type": "float"}]},
+
+    {"type": "io.trigger", "label": "Trigger In", "category": "IO", "builtin": true,
+     "doc": "A trigger input (gate jack, CV bus, MIDI note). trig fires at the start of the block after the edge; velocity holds the last hit's strength 0..1.",
+     "props": {
+       "name": {"type": "string", "default": "Trig"}
+     },
+     "inputs": [],
+     "outputs": [{"name": "trig", "type": "trig"}, {"name": "velocity", "type": "float"}]},
+
+    {"type": "io.audio_in", "label": "Audio In", "category": "IO", "builtin": true,
+     "props": {"channel": {"type": "int", "default": 0}},
+     "inputs": [],
+     "outputs": [{"name": "out", "type": "float"}]},
+
+    {"type": "io.audio_out", "label": "Audio Out", "category": "IO", "builtin": true,
+     "doc": "Writes one output channel. Graph-level audio is in 'volts / 5', i.e. 1.0 = 5 V = codec full scale.",
+     "props": {"channel": {"type": "int", "default": 0}},
+     "inputs": [{"name": "in", "type": "float", "default": 0}],
+     "outputs": []},
+
+    {"type": "graph.inlet", "label": "Inlet", "category": "Graph", "builtin": true,
+     "doc": "An input of this graph when it is used as a node (subgraph).",
+     "props": {
+       "name": {"type": "string", "default": "in"},
+       "type": {"type": "enum", "options": ["float", "trig", "bool", "int"], "default": "float"},
+       "default": {"type": "float", "default": 0},
+       "min": {"type": "float", "default": 0},
+       "max": {"type": "float", "default": 1},
+       "order": {"type": "int", "default": 0}
+     },
+     "inputs": [],
+     "outputs": [{"name": "out", "type": "float"}]},
+
+    {"type": "graph.outlet", "label": "Outlet", "category": "Graph", "builtin": true,
+     "doc": "An output of this graph when it is used as a node (subgraph).",
+     "props": {
+       "name": {"type": "string", "default": "out"},
+       "type": {"type": "enum", "options": ["float", "trig", "bool", "int"], "default": "float"},
+       "order": {"type": "int", "default": 0}
+     },
+     "inputs": [{"name": "value", "type": "float", "default": 0}],
+     "outputs": []}
+  ]
+}
