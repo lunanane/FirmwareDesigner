@@ -92,22 +92,44 @@ export function build(graph, outDir, opts = {}) {
     '#include <distingnt/api.h>\n#include "nt_glue.h"\n$1');
   fs.writeFileSync(main, src);
   const obj = path.join(outDir, `${result.name}.o`);
-  if (fs.existsSync(obj)) fs.rmSync(obj);
+  const compiled = path.join(outDir, `${result.name}.compiled.o`);
+  for (const f of [obj, compiled]) if (fs.existsSync(f)) fs.rmSync(f);
   // Flags as in distingNT_API/examples/Makefile; gnu++17 for the shell's
   // designated initialisers (the API's own examples use them too).
+  const cpu = ['-mcpu=cortex-m7', '-mfpu=fpv5-d16', '-mfloat-abi=hard', '-mthumb'];
   const r = run(cfg.armCxx, [
-    '-std=gnu++17', '-mcpu=cortex-m7', '-mfpu=fpv5-d16', '-mfloat-abi=hard', '-mthumb',
-    '-fno-rtti', '-fno-exceptions', '-Os', '-fPIC', '-Wall',
+    '-std=gnu++17', ...cpu, '-fno-rtti', '-fno-exceptions', '-Os', '-fPIC', '-Wall',
     '-Wno-unused-variable', '-Wno-unused-but-set-variable', '-Wno-missing-field-initializers',
-    `-I${api}`, ...includeFlags([outDir]), '-c', main, '-o', obj,
+    `-I${api}`, ...includeFlags([outDir]), '-c', main, '-o', compiled,
   ]);
   if (!r.ok) return { ...r, result };
+  const nmTool = cfg.armCxx.replace(/g\+\+$|c\+\+$/, 'nm');
+  const undefinedIn = (file) => (run(nmTool, ['-u', file]).stdout || '')
+    .split(/\r?\n/).map((l) => l.trim().split(/\s+/).pop()).filter(Boolean);
+  // Compiler runtime helpers (64-bit division etc., __aeabi_*) are not
+  // something the NT loader is known to provide: pull them out of libgcc
+  // (same multilib as the compile) with a partial link, so the plugin stays a
+  // relocatable .o but no longer needs them. They are leaf routines with
+  // PC-relative branches only, so position independence is kept.
+  let linkLog = '';
+  if (undefinedIn(compiled).some((s) => s.startsWith('__aeabi_') || s.startsWith('__gnu_') || /^__(u?div|u?mod)/.test(s))) {
+    const l = run(cfg.armCxx, [...cpu, '-r', '-nostdlib', '-o', obj, compiled, '-lgcc']);
+    if (!l.ok) return { ...l, log: r.log + l.log, result };
+    // libgcc brings unwind index tables (.ARM.exidx, R_ARM_PREL31): useless
+    // without exceptions and a relocation kind plain plugins (e.g.
+    // drumMachine.o, known to load) never contain. Drop them.
+    const oc = run(cfg.armCxx.replace(/g\+\+$|c\+\+$/, 'objcopy'),
+      ['--wildcard', '-R', '.ARM.exidx*', '-R', '.ARM.extab*', '-R', '.rel.ARM.exidx*', obj]);
+    if (!oc.ok) return { ...oc, log: r.log + l.log + oc.log, result };
+    linkLog = `${l.log}\n(partial link: libgcc helpers included in the plugin, unwind tables removed)\n`;
+  } else {
+    fs.copyFileSync(compiled, obj);
+  }
   // Symbol audit: the NT loader only resolves some libm functions.
-  const nm = run(cfg.armCxx.replace(/g\+\+$|c\+\+$/, 'nm'), ['-u', obj]);
-  const undef = (nm.stdout || '').split(/\r?\n/).map((l) => l.trim().split(/\s+/).pop()).filter(Boolean);
+  const undef = undefinedIn(obj);
   const bad = undef.filter((s) => KNOWN_BAD.has(s));
   const unknown = undef.filter((s) => !KNOWN_OK.has(s) && !KNOWN_BAD.has(s) && !s.startsWith('NT_'));
-  let log = r.log + `\nundefined symbols: ${undef.join(' ') || '(none)'}\n`;
+  let log = r.log + linkLog + `\nundefined symbols: ${undef.join(' ') || '(none)'}\n`;
   if (unknown.length) log += `WARNING: not known to resolve on the NT: ${unknown.join(' ')}\n`;
   if (bad.length) log += `ERROR: known NOT to resolve on the NT (plugin would not load): ${bad.join(' ')}\n`;
   const size = fs.statSync(obj).size;

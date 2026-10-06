@@ -1,0 +1,54 @@
+{
+  "format": "fd-graph/1",
+  "name": "phys_ensemble",
+  "label": "FD Phys Ensemble",
+  "doc": "Four of Felucca's physical models (MIT, DaisySP/Rings lineage) played by four triggers: a plucked string, a struck bar, a tabla-like membrane with pitch bend, and a sitar - buzzing bridge plus three sympathetic strings a fifth, an octave and a twelfth up. String + membrane left, bar + sitar right.",
+  "targets": {
+    "distingnt": {"guid": "FdPe", "tags": "instrument"},
+    "arplus": {"bind": {"Pluck": "gate:0", "Bar": "gate:1", "Tabla": "cv:0", "Sitar": "cv:1",
+      "Pitch": "pot:0", "Brightness": "pot:1", "Damping": "pot:2", "Structure": "pot:3", "Sympathy": "pot:4"}}
+  },
+  "nodes": {
+    "pluck_in": {"type": "io.trigger", "props": {"name": "Pluck"}, "pos": [40, 30]},
+    "bar_in":   {"type": "io.trigger", "props": {"name": "Bar"}, "pos": [200, 30]},
+    "tabla_in": {"type": "io.trigger", "props": {"name": "Tabla"}, "pos": [360, 30]},
+    "sitar_in": {"type": "io.trigger", "props": {"name": "Sitar"}, "pos": [520, 30]},
+    "pitch":    {"type": "io.param", "props": {"name": "Pitch", "min": 36, "max": 72, "default": 48, "unit": "semitones", "decimals": 0}, "pos": [700, 30]},
+    "bright":   {"type": "io.param", "props": {"name": "Brightness", "min": 0, "max": 1, "default": 0.6}, "pos": [860, 30]},
+    "damp":     {"type": "io.param", "props": {"name": "Damping", "min": 0, "max": 1, "default": 0.65}, "pos": [1020, 30]},
+    "struct":   {"type": "io.param", "props": {"name": "Structure", "min": 0, "max": 1, "default": 0.45}, "pos": [1180, 30]},
+    "symp":     {"type": "io.param", "props": {"name": "Sympathy", "min": 0, "max": 1, "default": 0.6}, "pos": [1340, 30]},
+
+    "tuning": {"type": "core.code", "pos": [700, 140], "props": {"code": "# one pitch knob tunes the whole ensemble (MIDI note numbers)\nout f_pluck = 440 * st2r(pitch - 69) / sr\nout f_bar = 440 * st2r(pitch + 12 - 69) / sr\nout f_tabla = 440 * st2r(pitch - 12 - 69) / sr\nout f_sitar = f_pluck\n# sympathetic strings: a fifth, an octave and a twelfth above\nout f_s1 = f_sitar * 1.5\nout f_s2 = f_sitar * 2\nout f_s3 = f_sitar * 3"}},
+
+    "string":   {"type": "felucca.string", "values": {"pos": 0.25}, "pos": [40, 330]},
+    "bar":      {"type": "felucca.modal", "values": {"pos": 0.3}, "pos": [460, 330]},
+    "tabla":    {"type": "felucca.membrane", "values": {"harm": 0.8, "pos": 0.55, "bend": 3}, "pos": [880, 330]},
+    "sitar":    {"type": "felucca.sympathetic", "values": {"structure": 0.1}, "pos": [1300, 330]},
+
+    "mix": {"type": "core.code", "pos": [460, 480], "props": {"code": "out left = 0.9 * string + 0.8 * tabla\nout right = 0.7 * bar + 0.9 * sitar"}},
+    "out_l": {"type": "io.audio_out", "props": {"channel": 0}, "pos": [460, 600]},
+    "out_r": {"type": "io.audio_out", "props": {"channel": 1}, "pos": [700, 600]}
+  },
+  "edges": [
+    ["pitch.value", "tuning.pitch"],
+
+    ["pluck_in.trig", "string.trig"], ["pluck_in.velocity", "string.accent"],
+    ["tuning.f_pluck", "string.f0"], ["struct.value", "string.structure"],
+    ["bright.value", "string.brightness"], ["damp.value", "string.damping"],
+
+    ["bar_in.trig", "bar.trig"], ["bar_in.velocity", "bar.accent"],
+    ["tuning.f_bar", "bar.f0"], ["struct.value", "bar.structure"],
+    ["bright.value", "bar.brightness"], ["damp.value", "bar.damping"],
+
+    ["tabla_in.trig", "tabla.trig"], ["tabla_in.velocity", "tabla.accent"],
+    ["tuning.f_tabla", "tabla.f0"], ["bright.value", "tabla.brightness"], ["damp.value", "tabla.damping"],
+
+    ["sitar_in.trig", "sitar.trig"], ["sitar_in.velocity", "sitar.accent"],
+    ["tuning.f_sitar", "sitar.f0"], ["tuning.f_s1", "sitar.f1"], ["tuning.f_s2", "sitar.f2"], ["tuning.f_s3", "sitar.f3"],
+    ["bright.value", "sitar.brightness"], ["damp.value", "sitar.damping"], ["symp.value", "sitar.amount"],
+
+    ["string.out", "mix.string"], ["tabla.out", "mix.tabla"], ["bar.out", "mix.bar"], ["sitar.out", "mix.sitar"],
+    ["mix.left", "out_l.in"], ["mix.right", "out_r.in"]
+  ]
+}
