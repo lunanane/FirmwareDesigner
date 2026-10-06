@@ -2,7 +2,7 @@
 // fdc command line.
 //
 //   node tools/fdc/cli.mjs compile <graph.fdg.json> [--out dir]           C++ only
-//   node tools/fdc/cli.mjs build <graph> --target host|distingnt|arplus [--out dir]
+//   node tools/fdc/cli.mjs build <graph> --target host|distingnt|<board> [--out dir]   (boards: boards/*.board.json)
 //   node tools/fdc/cli.mjs render <graph> <score.txt> <out.wav>            host build + render
 //   node tools/fdc/cli.mjs flash <graph> --target distingnt|arplus         build + push to device
 //   node tools/fdc/cli.mjs nodes                                            list node types
@@ -12,10 +12,7 @@ import fs from 'node:fs';
 import { ROOT, readGraph, generate, licenseNote } from './project.mjs';
 import { loadLibrary } from './library.mjs';
 import * as host from './targets/host.mjs';
-import * as distingnt from './targets/distingnt.mjs';
-import * as arplus from './targets/arplus.mjs';
-
-const TARGETS = { host, distingnt, arplus };
+import { resolveTarget, targetNames } from './targets/index.mjs';
 
 function arg(flag, def) {
   const i = process.argv.indexOf(flag);
@@ -51,9 +48,10 @@ function main() {
       return 0;
     }
     if (cmd === 'build' || cmd === 'flash') {
-      const t = TARGETS[arg('--target', 'host')];
-      if (!t) throw new Error(`unknown target (have: ${Object.keys(TARGETS).join(', ')})`);
-      const r = t.build(graph, outDirFor(graph, t.name), { source });
+      const rt = resolveTarget(arg('--target', 'host'));
+      if (!rt) throw new Error(`unknown target (have: ${targetNames().join(', ')})`);
+      const t = rt.target;
+      const r = t.build(graph, outDirFor(graph, rt.name), { source, ...rt.opts });
       console.log(r.log);
       if (r.result) console.log(licenseNote(r.result.info));
       if (!r.ok) return 1;

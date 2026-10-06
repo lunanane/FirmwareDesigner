@@ -1,0 +1,30 @@
+{
+  "title": "Daisy Seed (example breakout)",
+  "doc": "A bare Daisy Seed on a DIY carrier. The pins are an example: copy this file, rename it (e.g. boards/my_module.board.json) and edit the pins to match your wiring. Pin names are libDaisy's (seed::D0..D30, A0..A11 = D15..D28).",
+  "som": "seed",
+  "app": "BOOT_NONE",
+  "audio": { "fullScaleVolts": 5 },
+  "analog": [
+    { "name": "Knob 1", "pin": "A0" },
+    { "name": "Knob 2", "pin": "A1" },
+    { "name": "Knob 3", "pin": "A2" },
+    { "name": "Knob 4", "pin": "A3" },
+    { "name": "CV 1", "pin": "A4", "cv": true, "raw": [0, 1], "range": [5, -5], "doc": "inverting +-5 V input stage" },
+    { "name": "CV 2", "pin": "A5", "cv": true, "raw": [0, 1], "range": [5, -5] }
+  ],
+  "gates": [
+    { "name": "Gate 1", "pin": "D9", "invert": true },
+    { "name": "Gate 2", "pin": "D10", "invert": true }
+  ],
+  "buttons": [
+    { "name": "Button 1", "pin": "D7" },
+    { "name": "Button 2", "pin": "D8" }
+  ],
+  "encoders": [
+    { "name": "Encoder", "a": "D1", "b": "D2", "click": "D3" }
+  ],
+  "leds": [
+    { "name": "LED 1", "pin": "D13" },
+    { "name": "LED 2", "pin": "D14" }
+  ]
+}

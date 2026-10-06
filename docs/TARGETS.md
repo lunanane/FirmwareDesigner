@@ -54,6 +54,57 @@ same settings as the arplus-drums desktop harness.
   `stmlib::Random::rng_state_`). Every FD plugin defines its own copy, as
   drumMachine does.
 
+## Boards (Daisy Seed, Patch SM, …)
+
+A **board file** (`boards/<name>.board.json`) describes the physical
+hardware: the SOM and the pins of its pots, CV inputs, gates, buttons,
+encoders and LEDs. Building for it is `fdc build <graph> --target <name>`, or
+picking it in the editor's target menu. To support a new DIY module, write a
+new board file; the patch and the compiler don't change. The boards that
+ship:
+
+| board | SOM | notes |
+|---|---|---|
+| `seed` | Daisy Seed | An example breakout. Copy it and edit the pins to match your wiring. |
+| `patch_init` | Patch SM | Electrosmith Patch.Init(): 4 knobs, 4 CV, 2 gates, button and toggle. Not yet verified on hardware. |
+| `arplus` | Patch SM | Delegates to the dedicated ArPlus target (below). |
+
+```json
+{
+  "title": "My module", "som": "seed", "app": "BOOT_NONE",
+  "audio": { "fullScaleVolts": 5, "blockSize": 16 },
+  "analog": [
+    { "name": "Cutoff", "pin": "A0" },
+    { "name": "CV 1", "pin": "A4", "cv": true, "raw": [0, 1], "range": [5, -5] }
+  ],
+  "gates":    [{ "name": "Gate", "pin": "D9", "invert": true }],
+  "buttons":  [{ "name": "Tap", "pin": "D7" }, { "name": "Mode", "pin": "D8", "latching": true }],
+  "encoders": [{ "name": "Enc", "a": "D1", "b": "D2", "click": "D3" }],
+  "leds":     [{ "name": "LED", "pin": "D13" }]
+}
+```
+
+- **Pins** use libDaisy's names: Seed `D0..D30` and `A0..A11`; Patch SM
+  `A1..D10` for GPIO and `CV_1..CV_8` / `ADC_9..ADC_12` for analog (`"adc"`
+  instead of `"pin"`), with gates as `{"gate": 1}` and `{"gate": 2}`.
+- **Analog inputs**: `raw` is what the ADC reads (Seed 0..1; Patch SM CV
+  -1..1), and `range` is the physical value that maps to. Pots: 0..1 spans the
+  param. CV inputs (`"cv": true`): volts, with 0..5 V spanning the param or
+  used as a trigger (1 V on / 0.5 V off).
+- **Buttons**: momentary buttons fire button triggers or flip a toggle on
+  each press. `"latching": true` switches make the toggle follow the switch.
+- **Encoders**: 64 detents for a param's full range; the click can be a
+  trigger (`click:N`).
+- **Bindings** in the graph use `"targets": {"<board>": {"bind": {...}}}` with
+  `pot:N`, `cv:N`, `gate:N`, `button:N`, `encoder:N`, `click:N`, or an
+  element's name. Unbound items get sensible defaults, and the build log
+  prints the table.
+- **Memory**: `BOOT_NONE` puts the app in the 128 KB internal flash, which
+  holds the examples. Bigger apps use `"app": "BOOT_SRAM"` and the Daisy
+  bootloader.
+- **Flashing**: `fdc flash --target <board>` runs libDaisy's `program-dfu`.
+  Put the board in DFU first (hold BOOT, tap RESET).
+
 ## arplus
 
 `fdc build --target arplus` builds `build/arplus/<name>/build/<name>.bin`

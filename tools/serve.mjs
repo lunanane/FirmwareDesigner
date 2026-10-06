@@ -16,10 +16,8 @@ import { ROOT, licenseNote } from './fdc/project.mjs';
 import { loadLibrary, libraryForEditor } from './fdc/library.mjs';
 import { compileForEditor } from './fdc/compiler.mjs';
 import * as host from './fdc/targets/host.mjs';
-import * as distingnt from './fdc/targets/distingnt.mjs';
-import * as arplus from './fdc/targets/arplus.mjs';
-
-const TARGETS = { host, distingnt, arplus };
+import { resolveTarget } from './fdc/targets/index.mjs';
+import { listBoards } from './fdc/boards.mjs';
 const PORT = Number(process.argv[process.argv.indexOf('--port') + 1]) || 8320;
 const EDITOR = path.join(ROOT, 'editor');
 const SHARED = path.join(ROOT, 'tools', 'fdc', 'shared');
@@ -89,6 +87,9 @@ async function api(req, res, url) {
   const route = url.pathname;
   if (route === '/api/library' && req.method === 'GET') return send(res, 200, libraryForEditor(loadLibrary(ROOT)));
   if (route === '/api/graphs' && req.method === 'GET') return send(res, 200, { graphs: listGraphs() });
+  if (route === '/api/targets' && req.method === 'GET') {
+    return send(res, 200, { targets: [{ name: 'distingnt', title: 'disting NT (plugin)' }, ...listBoards().map((b) => ({ name: b.name, title: b.title, doc: b.doc }))] });
+  }
   if (route === '/api/graph' && req.method === 'GET') {
     return send(res, 200, JSON.parse(fs.readFileSync(graphPath(q.get('path')), 'utf8')));
   }
@@ -130,12 +131,13 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, info, wav: data, buildMs: t1 - t0, renderMs: Date.now() - t1 });
   }
   if (route === '/api/build' || route === '/api/flash') {
-    const t = TARGETS[body.target];
-    if (!t) return send(res, 400, { ok: false, error: `unknown target ${body.target}` });
+    const rt = resolveTarget(String(body.target || ''));
+    if (!rt) return send(res, 400, { ok: false, error: `unknown target ${body.target}` });
+    const t = rt.target;
     const g = body.graph;
     g.name = String(g.name || 'patch').replace(/[^A-Za-z0-9_]/g, '_');
     try {
-      const b = t.build(g, path.join(ROOT, 'build', t.name, g.name), { lib, source: 'editor' });
+      const b = t.build(g, path.join(ROOT, 'build', rt.name, g.name), { lib, source: 'editor', ...rt.opts });
       if (b.result) b.log = `${b.log}\n${licenseNote(b.result.info)}\n`;
       if (!b.ok || route === '/api/build') {
         return send(res, 200, { ok: b.ok, log: b.log, artifact: b.obj || b.bin || b.exe });

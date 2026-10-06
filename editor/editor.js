@@ -1732,17 +1732,35 @@ for (const b of document.querySelectorAll('#alignBar [data-align]')) {
 
 // ------------------------------------------------------------------ targets
 
-async function target(kind, t) {
-  if (kind === 'flash' && !confirm(`Build and ${t === 'distingnt' ? 'push to the disting NT' : 'flash the ArPlus'} now?`)) return;
-  log(`${kind} ${t}…`);
+// The target picker: the disting NT and every board file (boards/*.board.json).
+async function loadTargets() {
+  const r = await api('/api/targets');
+  const sel = $('targetSel');
+  sel.textContent = '';
+  for (const t of r.targets) {
+    const o = document.createElement('option');
+    o.value = t.name;
+    o.textContent = t.title;
+    o.title = t.doc || '';
+    sel.appendChild(o);
+  }
+  let last = null;
+  try { last = localStorage.getItem('fd.target'); } catch { /* storage unavailable */ }
+  if (last && r.targets.some((t) => t.name === last)) sel.value = last;
+}
+$('targetSel').addEventListener('change', (ev) => { try { localStorage.setItem('fd.target', ev.target.value); } catch { /* ignore */ } });
+
+async function target(kind) {
+  const sel = $('targetSel');
+  const t = sel.value, title = sel.options[sel.selectedIndex]?.textContent || t;
+  if (kind === 'flash' && !confirm(`Build and ${t === 'distingnt' ? 'push to' : 'flash'} ${title} now?`)) return;
+  log(`${kind} for ${title}…`);
   const r = await api(`/api/${kind}`, { graph: JSON.parse(JSON.stringify(S.graph)), target: t });
   log((r.error ? r.error + '\n' : '') + (r.log || ''), r.ok ? 'ok' : 'err');
   showTab('log');
 }
-$('btnBuildNt').addEventListener('click', () => target('build', 'distingnt'));
-$('btnFlashNt').addEventListener('click', () => target('flash', 'distingnt'));
-$('btnBuildAp').addEventListener('click', () => target('build', 'arplus'));
-$('btnFlashAp').addEventListener('click', () => target('flash', 'arplus'));
+$('btnBuild').addEventListener('click', () => target('build'));
+$('btnFlash').addEventListener('click', () => target('flash'));
 
 function showTab(name) {
   for (const b of document.querySelectorAll('#bottom nav button')) b.classList.toggle('on', b.dataset.tab === name);
@@ -1765,6 +1783,7 @@ window.addEventListener('beforeunload', (ev) => {
 
 (async () => {
   await loadLibrary();
+  loadTargets();
   const start = new URLSearchParams(location.search).get('graph') || 'examples/plaits_drums.fdg.json';
   await openGraph(start, false);
 })();

@@ -1,0 +1,27 @@
+{
+  "title": "Electrosmith Patch.Init() (Daisy Patch SM)",
+  "doc": "Patch.Init(): 4 knobs (CV_1..CV_4), 4 CV inputs (CV_5..CV_8, +-5 V), 2 gate inputs, button B7, toggle B8, LED on C1 via CV out 2. Knob/CV ranges follow libDaisy's Patch SM setup (CV_1..CV_8 bipolar, read -1..1); not yet verified on hardware.",
+  "som": "patch_sm",
+  "app": "BOOT_NONE",
+  "audio": { "fullScaleVolts": 5 },
+  "analog": [
+    { "name": "Knob 1", "adc": "CV_1", "raw": [0, 1], "range": [0, 1] },
+    { "name": "Knob 2", "adc": "CV_2", "raw": [0, 1], "range": [0, 1] },
+    { "name": "Knob 3", "adc": "CV_3", "raw": [0, 1], "range": [0, 1] },
+    { "name": "Knob 4", "adc": "CV_4", "raw": [0, 1], "range": [0, 1] },
+    { "name": "CV 1", "adc": "CV_5", "cv": true, "raw": [-1, 1], "range": [-5, 5] },
+    { "name": "CV 2", "adc": "CV_6", "cv": true, "raw": [-1, 1], "range": [-5, 5] },
+    { "name": "CV 3", "adc": "CV_7", "cv": true, "raw": [-1, 1], "range": [-5, 5] },
+    { "name": "CV 4", "adc": "CV_8", "cv": true, "raw": [-1, 1], "range": [-5, 5] }
+  ],
+  "gates": [
+    { "name": "Gate 1", "gate": 1 },
+    { "name": "Gate 2", "gate": 2 }
+  ],
+  "buttons": [
+    { "name": "Button", "pin": "B7" },
+    { "name": "Toggle", "pin": "B8", "latching": true }
+  ],
+  "encoders": [],
+  "leds": []
+}

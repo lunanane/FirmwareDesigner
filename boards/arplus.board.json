@@ -1,0 +1,5 @@
+{
+  "title": "Zlosynth ArPlus (Daisy Patch SM + panel)",
+  "doc": "Uses the dedicated ArPlus target (targets/arplus): the panel layer from arplus-drums (pot mux, CV calibration, jack detection, LEDs over a 595). Bindings: pot:N, cv:N, gate:N, button:N.",
+  "target": "arplus"
+}
