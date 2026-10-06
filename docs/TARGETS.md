@@ -68,6 +68,7 @@ ship:
 | `seed` | Daisy Seed | An example breakout. Copy it and edit the pins to match your wiring. |
 | `patch_init` | Patch SM | Electrosmith Patch.Init(): 4 knobs, 4 CV, 2 gates, button and toggle. Not yet verified on hardware. |
 | `arplus` | Patch SM | Delegates to the dedicated ArPlus target (below). |
+| `amyboard` | ESP32-S3 | Dedicated ESP-IDF target: a native app replacing AMY/Tulip. See [targets/amyboard/README.md](../targets/amyboard/README.md). |
 
 ```json
 {
