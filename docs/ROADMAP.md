@@ -36,6 +36,16 @@ options:
       code runs at 44.1 kHz with fixed `CTL = 32` blocks; its float originals
       and our own blocks are the better base on the M7.
 
+## Send / receive, screen UI builder (experimental)
+
+See [SCREEN_UI.md](SCREEN_UI.md). The steps, in order:
+
+1. public variables (`send`/`receive`) with a right-click create menu and a
+   panel listing them;
+2. the `ui` rate (shared with Lua);
+3. page state, `route` and `select`;
+4. screen pages with live previews on monochrome OLEDs (NT 256×64 first).
+
 ## Lua grid sequencer nodes
 
 See [LUA_NODES.md](LUA_NODES.md). In short: run the existing 8×4 Hyper_Rasp /
