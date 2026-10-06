@@ -1,9 +1,21 @@
 # Screen UI builder (experimental, design)
 
 Goal: design a module's screen pages and menu flow visually, next to the
-patch that makes the sound. The first targets are monochrome / grey-scale
-OLEDs: the disting NT's 256×64 4-bit display, then SSD1306/SH1106-class
-128×64 1-bit displays.
+patch that makes the sound. The targets are grey-scale OLEDs, all 4-bit
+(16 levels), so one `fd::Canvas` format covers them:
+
+- **disting NT:** 256×64, drawn into `NT_screen`.
+- **SSD1327:** 128×128, I2C at 0x3D. This is Adafruit's 1.5" STEMMA QT
+  grey-scale OLED used in the Hyper_Rasp / AMYboard project, next to a
+  STEMMA QT quad rotary encoder.
+  - Lesson from `_HYPER_RASP/HARDWARE.md`: the panel does not reliably read
+    back what was written. The target keeps its own framebuffer and sends
+    only the changed bands, as Hyper_Rasp's `SSD1327Driver.dirty_bands`
+    does.
+- **Later:** 1-bit 128×64 SSD1306/SH1106 panels, which take the same canvas
+  dithered or thresholded.
+
+The four encoders of the quad encoder feed `ui.state` / `route` directly.
 
 ## Pieces
 
