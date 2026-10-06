@@ -42,9 +42,9 @@ export class ExprError extends Error {
 function tokenize(src, line) {
   const re = /\s*(?:(\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(<=|>=|==|!=|[-+*/()<>?:,=]))/y;
   const out = [];
+  src = src.trimEnd();
   let i = 0;
   while (i < src.length) {
-    if (/^\s*$/.test(src.slice(i))) break;
     re.lastIndex = i;
     const m = re.exec(src);
     if (!m) throw new ExprError(`unexpected "${src.slice(i).trim()[0]}"`, line);

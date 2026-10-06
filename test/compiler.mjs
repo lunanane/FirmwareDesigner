@@ -5,6 +5,8 @@
 import { ROOT } from '../tools/fdc/project.mjs';
 import { loadLibrary } from '../tools/fdc/library.mjs';
 import { compile } from '../tools/fdc/compiler.mjs';
+import { codifyNodes, makePortOf } from '../tools/fdc/shared/graph_ops.mjs';
+import { parseProgram } from '../tools/fdc/shared/expr_lang.mjs';
 
 const lib = loadLibrary(ROOT);
 let fails = 0;
@@ -94,6 +96,31 @@ const loopOf = (src) => src.slice(src.indexOf('for (int i = 0; i < n; ++i)'));
   check('unknown node type is reported', err && /unknown node type "nope\.nope" \(node x\)/.test(err), err);
   const e2 = tryCompile(graph({ a: { type: 'math.const' }, o: { type: 'io.audio_out' } }, [['a.bogus', 'o.in']])).err;
   check('unknown port is reported', e2 && /has no output "bogus"/.test(e2), e2);
+}
+
+// Codify: two separate maths chains become two distinct Code nodes, and the
+// code language reports errors with line numbers.
+{
+  const portOf = makePortOf((t) => lib.nodes.get(t));
+  const g = graph({
+    p: { type: 'io.param', props: { name: 'P' } },
+    a: { type: 'math.mul', values: { b: 2 } }, b: { type: 'math.add', values: { b: 1 } },
+    lp: { type: 'filter.one_pole' },
+    c: { type: 'math.sub', values: { a: 1 } }, d: { type: 'math.mul', values: { b: 3 } },
+    o: { type: 'io.audio_out' },
+  }, [['p.value', 'a.a'], ['a.out', 'b.a'], ['b.out', 'lp.in'], ['lp.out', 'c.b'], ['c.out', 'd.a'], ['d.out', 'o.in']]);
+  const r = codifyNodes(g, ['a', 'b', 'lp', 'c', 'd'], { portOf });
+  check('codify makes one Code node per cluster, with distinct ids',
+    r.created.length === 2 && new Set(r.created).size === 2 && r.skipped.includes('lp'), JSON.stringify(r.created));
+  const c = tryCompile(r.graph);
+  check('codified graph compiles', !!c.r, c.err);
+  check('Code node lines keep their own rate', c.r && /v_code__s_b_result = \(\(v_code__in_p_out \* 2\.0f\) \+ 1\.0f\)/.test(c.r.source.split('for (int i')[0]),
+    c.r && c.r.source);
+  let err;
+  try { parseProgram('x = 1\nout y = x +'); } catch (e) { err = e.message; }
+  check('code errors name the line', /^line 2:/.test(err || ''), err);
+  try { err = undefined; parseProgram('out y = foo(1)'); } catch (e) { err = e.message; }
+  check('unknown functions are reported', /unknown function foo/.test(err || ''), err);
 }
 
 console.log(fails ? `${fails} failed` : 'all passed');

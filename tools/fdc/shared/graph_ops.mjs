@@ -3,8 +3,17 @@
 // Both are meant to be behaviour-preserving: compiling the result produces
 // the same samples as compiling the input (test/graph_ops.mjs).
 
+import { parseProgram, print, FUNCS, CONSTS } from './expr_lang.mjs';
+
 const splitEnd = (s) => { const k = s.lastIndexOf('.'); return [s.slice(0, k), s.slice(k + 1)]; };
 const NODE_H = 50;
+
+// An id generator that avoids every id already in graph g (checked live).
+const freshIdIn = (g) => (base) => {
+  let id = base, k = 1;
+  while (g.nodes[id]) id = `${base}${++k}`;
+  return id;
+};
 
 // Turn `sel` (node ids of graph) into a subgraph node of type `type`.
 // portOf(node, port, 'in' | 'out') -> port definition (type, default, min, max).
@@ -73,12 +82,11 @@ export function groupNodes(graph, sel, { name, type, nodeId, portOf }) {
 }
 
 // Replace subgraph node `id` of graph by the contents of `sub` (its graph).
-// uniqueId(base) must return an id not used in the graph being built.
 // Returns {graph, ids}: a rewired copy and the ids of the inserted nodes.
-export function ungroupNode(graph, id, sub, { uniqueId } = {}) {
+export function ungroupNode(graph, id, sub) {
   const g = JSON.parse(JSON.stringify(graph));
   const n = g.nodes[id];
-  const fresh = uniqueId || ((base) => { let k = base, i = 1; while (g.nodes[k]) k = `${base}${++i}`; return k; });
+  const fresh = freshIdIn(g);
   const map = {}, inletName = {}, outletName = {};
   const ipos = Object.values(sub.nodes).filter((m) => m.pos);
   const ox = ipos.length ? Math.min(...ipos.map((m) => m.pos[0])) : 0;
@@ -137,8 +145,6 @@ export function ungroupNode(graph, id, sub, { uniqueId } = {}) {
 }
 
 // ------------------------------------------------------------------ codify
-
-import { parseProgram, print, FUNCS, CONSTS } from './expr_lang.mjs';
 
 const num = (v) => ({ k: 'num', v: typeof v === 'boolean' ? (v ? 1 : 0) : Number(v) });
 const vr = (v) => ({ k: 'var', v });
@@ -200,11 +206,11 @@ const ident = (s) => {
 // rateOf(id) (optional) gives each node's compiled rate; a term slower than
 // the line that consumes it gets its own line, so it stays hoisted out of
 // the sample loop.
-export function codifyNodes(graph, sel, { portOf, uniqueId, rateOf }) {
+export function codifyNodes(graph, sel, { portOf, rateOf }) {
   const RANK = { init: 0, control: 1, block: 2, audio: 3 };
   const rank = (id) => (rateOf && rateOf(id) !== undefined ? RANK[rateOf(id)] : 3);
   const g = JSON.parse(JSON.stringify(graph));
-  const fresh = uniqueId || ((base) => { let k = base, i = 1; while (g.nodes[k]) k = `${base}${++i}`; return k; });
+  const fresh = freshIdIn(g);
   const C = sel.filter((id) => g.nodes[id] && CODIFY[g.nodes[id].type]);
   const skipped = sel.filter((id) => !C.includes(id));
   // Clusters connected through codifiable nodes only.
@@ -253,7 +259,7 @@ export function codifyNodes(graph, sel, { portOf, uniqueId, rateOf }) {
       const n = g.nodes[id];
       const def = (p) => portOf(n, p, 'in') || {};
       const ports = {};
-      for (const p of CODIFY_PORTS(n, portOf)) {
+      for (const p of codifyPorts(n.type)) {
         const e = g.edges.find(([, b]) => b === `${id}.${p}`);
         const pd = def(p);
         if (!e) {
@@ -299,20 +305,20 @@ export function codifyNodes(graph, sel, { portOf, uniqueId, rateOf }) {
   return { graph: g, created, skipped };
 }
 
-function CODIFY_PORTS(n, portOf) {
-  // Input port names of a codifiable node, from a probe of its builder.
+// Input port names a codifiable node type reads (probed from its builder).
+function codifyPorts(type) {
   const probe = new Set();
   const proxy = new Proxy({}, { get: (_, k) => { probe.add(k); return num(0); } });
-  CODIFY[n.type](proxy);
+  CODIFY[type](proxy);
   return [...probe];
 }
 
 // Replace Code node `id` by the maths nodes its code describes.
-export function expandCode(graph, id, { uniqueId } = {}) {
+export function expandCode(graph, id) {
   const g = JSON.parse(JSON.stringify(graph));
   const n = g.nodes[id];
   const prog = parseProgram(n.props && n.props.code);
-  const fresh = uniqueId || ((base) => { let k = base, i = 1; while (g.nodes[k]) k = `${base}${++i}`; return k; });
+  const fresh = freshIdIn(g);
   const [px, py] = n.pos || [0, 0];
   const ids = [];
   let k = 0;
@@ -353,8 +359,7 @@ export function expandCode(graph, id, { uniqueId } = {}) {
     const refs = args.map(build);
     const nid = place(type);
     refs.forEach((r, i) => connect(r, `${nid}.${ports[i]}`));
-    const out = type === 'plaits.diode' || type.startsWith('math.') || type.startsWith('shaper.') || type === 'osc.sine_shape' ? 'out' : 'out';
-    return { src: `${nid}.${out}` };
+    return { src: `${nid}.out` };  // every node Expand creates has output 'out'
   };
   for (const s of prog.statements) {
     let ref = build(s.ast);

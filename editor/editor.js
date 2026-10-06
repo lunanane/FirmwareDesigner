@@ -530,7 +530,7 @@ async function ungroupSelection() {
   if (!d || d.kind !== 'subgraph') return setStatus('only subgraph nodes (dashed border) can be ungrouped', 'err');
   const sub = await api(`/api/graph?path=${encodeURIComponent(d.subgraph.replace(/^graphs\//, ''))}`);
   if (sub.error) return log(sub.error, 'err');
-  const r = ungroupNode(S.graph, id, sub, { uniqueId });
+  const r = ungroupNode(S.graph, id, sub);
   apply(r.graph, r.ids, `ungrouped ${id} into ${r.ids.length} nodes`);
 }
 
@@ -540,7 +540,7 @@ function codifySelection() {
   const rates = (S.info && S.info.nodeRates) || {};
   let r;
   try {
-    r = codifyNodes(S.graph, sel, { portOf, uniqueId, rateOf: (id) => rates[id] });
+    r = codifyNodes(S.graph, sel, { portOf, rateOf: (id) => rates[id] });
   } catch (e) {
     return setStatus(e.message, 'err');
   }
@@ -555,7 +555,7 @@ function expandSelection() {
   let g = S.graph, all = [];
   try {
     for (const id of ids) {
-      const r = expandCode(g, id, { uniqueId: (b) => { let k = b, i = 1; while (g.nodes[k]) k = `${b}${++i}`; return k; } });
+      const r = expandCode(g, id);
       g = r.graph;
       all = all.concat(r.ids);
     }
