@@ -919,6 +919,10 @@ function inspectGraph(box) {
       `init ${s.initItems} · control ${s.controlItems} · audio ${s.audioItems} · block ${s.blockItems}\n` +
       `${s.sampleLoops} fused sample loop(s)\n` +
       `${S.info.params.length} params · ${S.info.triggers.length} triggers · ${S.info.audioIn} in / ${S.info.audioOut} out</div>`);
+    const lic = Object.entries(S.info.licenses || {});
+    box.insertAdjacentHTML('beforeend', lic.length
+      ? lic.map(([k, v]) => `<div class="doc" style="color:var(--audio)">Licence: builds of this patch are <b>${esc(k)}</b> (uses ${v.map(esc).join(', ')}). See gpl/README.md.</div>`).join('')
+      : '<div class="doc">Licence: no GPL nodes used.</div>');
   }
   if (S.error) box.insertAdjacentHTML('beforeend', `<div class="doc" style="color:var(--err)">${esc(S.error)}</div>`);
 }

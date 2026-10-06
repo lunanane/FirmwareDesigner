@@ -32,6 +32,8 @@ export const INCLUDE_DIRS = [
   'third_party/mi_elements',
   'third_party/mi_peaks',
   'third_party/mi_braids',
+  'gpl/nodes',
+  'gpl',
   '.',
 ];
 
@@ -78,3 +80,12 @@ export function run(cmd, args, opts = {}) {
 
 export const includeFlags = (extra = []) =>
   [...INCLUDE_DIRS.map((d) => path.join(ROOT, d)), ...extra].map((d) => `-I${d}`);
+
+// One line for build logs: which licences beyond the tool's own the built
+// firmware carries, and because of which nodes.
+export function licenseNote(info) {
+  const lic = (info && info.licenses) || {};
+  const keys = Object.keys(lic);
+  if (!keys.length) return 'licence: no GPL nodes used';
+  return keys.map((k) => `licence: this firmware is ${k} (uses ${lic[k].join(', ')}); see gpl/README.md`).join('\n');
+}

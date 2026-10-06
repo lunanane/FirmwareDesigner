@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-import { ROOT } from './fdc/project.mjs';
+import { ROOT, licenseNote } from './fdc/project.mjs';
 import { loadLibrary, libraryForEditor } from './fdc/library.mjs';
 import { compileForEditor } from './fdc/compiler.mjs';
 import * as host from './fdc/targets/host.mjs';
@@ -133,6 +133,7 @@ async function api(req, res, url) {
     g.name = String(g.name || 'patch').replace(/[^A-Za-z0-9_]/g, '_');
     try {
       const b = t.build(g, path.join(ROOT, 'build', t.name, g.name), { lib, source: 'editor' });
+      if (b.result) b.log = `${b.log}\n${licenseNote(b.result.info)}\n`;
       if (!b.ok || route === '/api/build') {
         return send(res, 200, { ok: b.ok, log: b.log, artifact: b.obj || b.bin || b.exe });
       }

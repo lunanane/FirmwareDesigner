@@ -66,6 +66,14 @@ export function subgraphPorts(graph) {
   return { inlets, outlets };
 }
 
+// Library roots: the main tree, and gpl/ (opt-in GPL-3.0 nodes kept apart so
+// the tool itself stays free of them; see gpl/README.md). Every node from a
+// root with a licence is tagged with it, and builds report it.
+export const LIBRARY_ROOTS = [
+  { dir: '.', license: null },
+  { dir: 'gpl', license: 'GPL-3.0-only' },
+];
+
 export function loadLibrary(root) {
   const lib = { root, nodes: new Map(), errors: [] };
   const add = (def) => {
@@ -75,56 +83,62 @@ export function loadLibrary(root) {
     }
     lib.nodes.set(def.type, def);
   };
-  const nodesDir = path.join(root, 'nodes');
-  for (const file of walk(nodesDir)) {
-    const rel = posix(path.relative(nodesDir, file));
-    try {
-      if (file.endsWith('.h')) {
-        const src = fs.readFileSync(file, 'utf8');
-        const re = /\/\*@fd-node([\s\S]*?)@\*\//g;
-        let m;
-        while ((m = re.exec(src))) {
-          let def;
-          try { def = JSON.parse(m[1]); } catch (e) { throw new Error(`bad @fd-node JSON: ${e.message}`); }
-          def.include = def.include || rel;
-          add(normalise(def, `nodes/${rel}`));
+  for (const { dir, license } of LIBRARY_ROOTS) {
+    const base = path.join(root, dir);
+    const at = (rel) => posix(path.join(dir, rel)).replace(/^\.\//, '');
+    const tag = (def) => {
+      if (license) def.license = license;
+      return def;
+    };
+    const nodesDir = path.join(base, 'nodes');
+    for (const file of walk(nodesDir)) {
+      const rel = posix(path.relative(nodesDir, file));
+      try {
+        if (file.endsWith('.h')) {
+          const src = fs.readFileSync(file, 'utf8');
+          const re = /\/\*@fd-node([\s\S]*?)@\*\//g;
+          let m;
+          while ((m = re.exec(src))) {
+            let def;
+            try { def = JSON.parse(m[1]); } catch (e) { throw new Error(`bad @fd-node JSON: ${e.message}`); }
+            def.include = def.include || rel;
+            add(tag(normalise(def, at(`nodes/${rel}`))));
+          }
+        } else if (file.endsWith('.nodes.json')) {
+          const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
+          for (const def of pack.nodes) {
+            if (!def.include && pack.include) def.include = pack.include;
+            add(tag(normalise(def, at(`nodes/${rel}`))));
+          }
         }
-      } else if (file.endsWith('.nodes.json')) {
-        const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
-        for (const def of pack.nodes) {
-          if (!def.include && pack.include) def.include = pack.include;
-          add(normalise(def, `nodes/${rel}`));
-        }
+      } catch (e) {
+        lib.errors.push(`${at(`nodes/${rel}`)}: ${e.message}`);
       }
-    } catch (e) {
-      lib.errors.push(`nodes/${rel}: ${e.message}`);
     }
-  }
-  const libGraphs = path.join(root, 'graphs', 'lib');
-  for (const file of walk(libGraphs)) {
-    if (!file.endsWith('.fdg.json')) continue;
-    const rel = posix(path.relative(root, file));
-    try {
-      const graph = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (!graph.export) continue;
-      const { inlets, outlets } = subgraphPorts(graph);
-      add(normalise({
-        type: graph.export.type,
-        label: graph.export.label,
-        category: graph.export.category,
-        doc: graph.export.doc,
-        subgraph: rel,
-        graph,
-        inputs: inlets.map((i) => i.port),
-        outputs: outlets.map((o) => o.port),
-      }, rel));
-    } catch (e) {
-      lib.errors.push(`${rel}: ${e.message}`);
+    for (const file of walk(path.join(base, 'graphs', 'lib'))) {
+      if (!file.endsWith('.fdg.json')) continue;
+      const rel = posix(path.relative(root, file));
+      try {
+        const graph = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (!graph.export) continue;
+        const { inlets, outlets } = subgraphPorts(graph);
+        add(tag(normalise({
+          type: graph.export.type,
+          label: graph.export.label,
+          category: graph.export.category,
+          doc: graph.export.doc,
+          subgraph: rel,
+          graph,
+          inputs: inlets.map((i) => i.port),
+          outputs: outlets.map((o) => o.port),
+        }, rel)));
+      } catch (e) {
+        lib.errors.push(`${rel}: ${e.message}`);
+      }
     }
   }
   return lib;
 }
-
 // What the editor needs: everything except the embedded subgraph bodies.
 export function libraryForEditor(lib) {
   const out = [];

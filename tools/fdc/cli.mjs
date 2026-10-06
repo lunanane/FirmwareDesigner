@@ -9,7 +9,7 @@
 
 import path from 'node:path';
 import fs from 'node:fs';
-import { ROOT, readGraph, generate } from './project.mjs';
+import { ROOT, readGraph, generate, licenseNote } from './project.mjs';
 import { loadLibrary } from './library.mjs';
 import * as host from './targets/host.mjs';
 import * as distingnt from './targets/distingnt.mjs';
@@ -55,6 +55,7 @@ function main() {
       if (!t) throw new Error(`unknown target (have: ${Object.keys(TARGETS).join(', ')})`);
       const r = t.build(graph, outDirFor(graph, t.name), { source });
       console.log(r.log);
+      if (r.result) console.log(licenseNote(r.result.info));
       if (!r.ok) return 1;
       if (cmd === 'flash') {
         if (!t.flash) throw new Error(`target ${t.name} cannot flash`);

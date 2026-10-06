@@ -123,5 +123,22 @@ const loopOf = (src) => src.slice(src.indexOf('for (int i = 0; i < n; ++i)'));
   check('unknown functions are reported', /unknown function foo/.test(err || ''), err);
 }
 
+// Licences: a GPL-tagged node (as loaded from gpl/) is reported, also when it
+// sits inside a subgraph; graphs without one report nothing.
+{
+  const lib2 = { ...lib, nodes: new Map(lib.nodes) };
+  lib2.nodes.set('test.gpl_gain', { ...lib.nodes.get('math.mul'), type: 'test.gpl_gain', license: 'GPL-3.0-only' });
+  const sub = graph({ i: { type: 'graph.inlet', props: { name: 'x' } }, g: { type: 'test.gpl_gain' },
+    o: { type: 'graph.outlet', props: { name: 'y' } } }, [['i.out', 'g.a'], ['g.out', 'o.value']]);
+  lib2.nodes.set('test.wrap', { type: 'test.wrap', kind: 'subgraph', subgraph: 'test', graph: sub,
+    inputs: [{ name: 'x', type: 'float' }], outputs: [{ name: 'y', type: 'float' }], props: {}, origin: 'test' });
+  const g = graph({ n: { type: 'noise.white' }, w: { type: 'test.wrap' }, o: { type: 'io.audio_out' } },
+    [['n.out', 'w.x'], ['w.y', 'o.in']]);
+  const lic = compile(g, lib2).info.licenses;
+  check('GPL node inside a subgraph is reported', JSON.stringify(lic) === '{"GPL-3.0-only":["test.gpl_gain"]}', JSON.stringify(lic));
+  const clean = compile(graph({ n: { type: 'noise.white' }, o: { type: 'io.audio_out' } }, [['n.out', 'o.in']]), lib).info.licenses;
+  check('graphs without GPL nodes report no licence', JSON.stringify(clean) === '{}', JSON.stringify(clean));
+}
+
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

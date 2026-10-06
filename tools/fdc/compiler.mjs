@@ -120,7 +120,7 @@ function codeSubgraph(fid, code, where, defs) {
 }
 
 export function flatten(graph, lib) {
-  const out = { nodes: [], edges: [], byId: new Map() };
+  const out = { nodes: [], edges: [], byId: new Map(), subgraphDefs: new Set() };
   const extra = new Map();  // synthetic node types (Code lines)
   const lookup = (type) => extra.get(type) || lib.nodes.get(type);
 
@@ -148,6 +148,7 @@ export function flatten(graph, lib) {
       }
       if (def.kind === 'subgraph') {
         if (stack.includes(n.type)) throw new CompileError(`subgraph ${n.type} contains itself`, where);
+        out.subgraphDefs.add(def);
         rec(def.graph, fid + '__', [...stack, n.type], def.subgraph);
         const { inlets, outlets } = subgraphPorts(def.graph);
         const map = { inlets: new Map(), outlets: new Map() };
@@ -245,6 +246,18 @@ export function compileForEditor(graph, lib, opts = {}) {
   }
   r.audition = a;
   return r;
+}
+
+// licence -> node types, for every licensed definition a build uses.
+function licensesOf(defs) {
+  const out = {};
+  for (const d of defs) {
+    if (!d.license) continue;
+    const list = (out[d.license] = out[d.license] || []);
+    if (!list.includes(d.type)) list.push(d.type);
+  }
+  for (const k of Object.keys(out)) out[k].sort();
+  return out;
 }
 
 // ---------------------------------------------------------------- compile
@@ -694,6 +707,7 @@ export function compile(graph, lib, opts = {}) {
         sampleLoops: nSeg,
       },
       sources: [...sources],
+      licenses: licensesOf([...liveNodes.map((n) => n.def), ...flat.subgraphDefs]),
     },
   };
 }
