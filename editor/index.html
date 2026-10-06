@@ -43,9 +43,12 @@
       </defs>
       <rect id="bg" width="100%" height="100%" fill="url(#grid)"></rect>
       <g id="world">
+        <g id="frames"></g>
+        <g id="scopes"></g>
         <g id="edges"></g>
         <path id="wire" class="edge wire" d=""></path>
         <g id="nodes"></g>
+        <g id="overlay"></g>
         <rect id="selBox" class="selBox" hidden></rect>
       </g>
     </svg>
@@ -54,7 +57,14 @@
       <span class="rate control">control</span>
       <span class="rate audio">audio</span>
       <span class="rate block">block</span>
-      <span class="hint">drag: box select · right-drag: pan · double-click: add node · drag output pin to input pin · Del: delete · double-click a subgraph to open it · Ctrl+G group · Ctrl+E codify (+Shift: undo it)</span>
+      <span class="hint">near a node: pin names · drag pin → pin · Alt+click wire: scope · L: listen · double-click: add / open</span>
+    </div>
+    <div id="alignBar" hidden>
+      <button data-align="left" title="Align left edges">⇤ left</button>
+      <button data-align="top" title="Align top edges">⤒ top</button>
+      <button data-align="hdist" title="Distribute horizontally">↔</button>
+      <button data-align="vdist" title="Distribute vertically">↕</button>
+      <button data-align="frame" title="Frame (F)">▭ frame</button>
     </div>
     <div id="quickAdd" hidden>
       <input id="quickSearch" type="search" placeholder="Add node…" autocomplete="off">

@@ -197,57 +197,81 @@ export function flatten(graph, lib) {
 
 // ---------------------------------------------------------------- audition
 
-// A graph with inlets/outlets but no Audio Out (a library subgraph being
-// edited) is wrapped so it can be compiled and heard on its own: trig inlets
-// become Trigger In, other inlets Params, outlets Audio Outs. Returns
-// {graph, lib, prefix}; prefix maps compiled ids back to the graph's ids.
-export function wrapForAudition(graph, lib) {
+// The editor previews a library subgraph (inlets/outlets, no Audio Out) in
+// place: inlets become Trigger In / Param, outlets Audio Outs, keeping every
+// node id, so compiled rates and probes map 1:1 onto what is on screen.
+export function wrapForAudition(graph) {
   const nodes = Object.values(graph.nodes || {});
   const hasIo = nodes.some((n) => n.type && n.type.startsWith('io.'));
   const { inlets, outlets } = subgraphPorts(graph);
-  if (hasIo || !outlets.length) return { graph, lib, prefix: '' };
-  const type = '__audition';
-  const lib2 = { ...lib, nodes: new Map(lib.nodes) };
-  lib2.nodes.set(type, { type, kind: 'subgraph', subgraph: graph.name || 'audition', graph,
-    inputs: inlets.map((i) => i.port), outputs: outlets.map((o) => o.port), props: {}, origin: 'audition' });
-  const w = { format: 'fd-graph/1', name: `${sanitize(graph.name || 'graph')}_audition`, nodes: { sub: { type } }, edges: [] };
-  for (const { port } of inlets) {
-    const id = `in_${sanitize(port.name)}`;
+  if (hasIo || !outlets.length) return { graph, audition: false };
+  const g = JSON.parse(JSON.stringify(graph));
+  delete g.export;
+  const rename = new Map();
+  for (const { id, port } of inlets) {
+    const pos = g.nodes[id].pos;
     if (port.type === 'trig') {
-      w.nodes[id] = { type: 'io.trigger', props: { name: port.name } };
-      w.edges.push([`${id}.trig`, `sub.${port.name}`]);
+      g.nodes[id] = { type: 'io.trigger', props: { name: port.name }, pos };
+      rename.set(`${id}.out`, `${id}.trig`);
     } else {
       const def = Number(port.default ?? 0);
       const min = port.min ?? Math.min(0, def), max = port.max ?? Math.max(1, def);
-      w.nodes[id] = { type: 'io.param', props: { name: port.name, min, max, default: def, decimals: 3 } };
-      w.edges.push([`${id}.value`, `sub.${port.name}`]);
+      g.nodes[id] = { type: 'io.param', props: { name: port.name, min, max, default: def, decimals: 3 }, pos };
+      rename.set(`${id}.out`, `${id}.value`);
     }
   }
-  outlets.forEach(({ port }, k) => {
-    const id = `out_${k}`;
-    w.nodes[id] = { type: 'io.audio_out', props: { channel: k } };
-    w.edges.push([`sub.${port.name}`, `${id}.in`]);
+  outlets.forEach(({ id }, k) => {
+    g.nodes[id] = { type: 'io.audio_out', props: { channel: k }, pos: g.nodes[id].pos };
+    rename.set(`${id}.value`, `${id}.in`);
   });
-  return { graph: w, lib: lib2, prefix: 'sub__' };
+  g.edges = (g.edges || []).map(([a, b]) => [rename.get(a) || a, rename.get(b) || b]);
+  return { graph: g, audition: true };
 }
 
-// Compile for the editor: wraps for audition when needed and reports rates
-// under the ids of the graph being edited.
-export function compileForEditor(graph, lib, opts = {}) {
-  const a = wrapForAudition(graph, lib);
-  const r = compile(a.graph, a.lib, opts);
-  if (a.prefix) {
-    const rates = {};
-    for (const [k, v] of Object.entries(r.info.flatRates)) {
-      if (k.startsWith(a.prefix) && !k.slice(a.prefix.length).includes('__')) rates[k.slice(a.prefix.length)] = v;
-    }
-    r.info.nodeRates = rates;
-    r.info.audition = true;
+// Output port names of a placed node, for validating probe sources.
+function outputNames(n, lib) {
+  const def = lib.nodes.get(n.type);
+  if (!def) return [];
+  if (def.kind === 'code') {
+    try { return parseProgram(n.props && n.props.code).outputs; } catch { return []; }
   }
-  r.audition = a;
+  if (def.kind === 'inlet') return ['out'];
+  return (def.outputs || []).map((o) => o.name);
+}
+
+// Probes: one extra Audio Out per probed source ("node.port"), on the
+// channels after the patch's own. Unknown sources are skipped.
+// Returns {graph, probes: [{source, channel}]}.
+export function addProbes(graph, sources, lib) {
+  if (!sources || !sources.length) return { graph, probes: [] };
+  const g = JSON.parse(JSON.stringify(graph));
+  const outs = Object.values(g.nodes).filter((n) => n.type === 'io.audio_out').map((n) => (n.props && n.props.channel) | 0);
+  let channel = outs.length ? Math.max(...outs) + 1 : 0;
+  const probes = [];
+  sources.forEach((source, k) => {
+    const [n, p] = String(source).split(/\.(?=[^.]*$)/);
+    if (!g.nodes[n] || !outputNames(g.nodes[n], lib).includes(p)) return;
+    const id = `fdprobe${k}`;
+    g.nodes[id] = { type: 'io.audio_out', props: { channel } };
+    g.edges.push([source, `${id}.in`]);
+    probes.push({ source, channel: channel++ });
+  });
+  return { graph: g, probes };
+}
+
+// Compile for the editor: audition in place, add probes, report what the
+// preview build needs (r.preview: the graph to build for the host).
+export function compileForEditor(graph, lib, opts = {}) {
+  const a = wrapForAudition(graph);
+  const p = addProbes(a.graph, opts.probes, lib);
+  const r = compile(p.graph, lib, opts);
+  r.info.audition = a.audition;
+  r.info.probes = p.probes;
+  r.info.outChannels = p.probes.length ? p.probes[0].channel : r.info.audioOut;
+  for (const k of Object.keys(r.info.nodeRates)) if (k.startsWith('fdprobe')) delete r.info.nodeRates[k];
+  r.preview = p.graph;
   return r;
 }
-
 // licence -> node types, for every licensed definition a build uses.
 function licensesOf(defs) {
   const out = {};
@@ -313,8 +337,8 @@ export function compile(graph, lib, opts = {}) {
         rateSpec: n.def.rate || 'auto' });
     } else if (k === 'io') {
       const t = n.type;
-      if (t === 'io.param') mk(n, { kind: 'io', ins: [], outs: ['value'], rateSpec: 'control' });
-      else if (t === 'io.trigger') mk(n, { kind: 'io', ins: [], outs: ['trig', 'velocity'], rateSpec: 'control' });
+      if (n.def.role === 'param') mk(n, { kind: 'io', ins: [], outs: ['value'], rateSpec: 'control' });
+      else if (n.def.role === 'trigger') mk(n, { kind: 'io', ins: [], outs: ['trig', 'velocity'], rateSpec: 'control' });
       else if (t === 'io.audio_in') mk(n, { kind: 'io', ins: [], outs: ['out'], rateSpec: 'audio' });
       else if (t === 'io.audio_out') mk(n, { kind: 'io', ins: ['in'], outs: [], rateSpec: 'audio', sink: true });
       else throw new CompileError(`builtin ${t} is not supported by this compiler`, n.where);
@@ -470,9 +494,10 @@ export function compile(graph, lib, opts = {}) {
   let nAudioIn = 0, nAudioOut = 0;
   const outChannels = new Map();
   for (const n of flat.nodes) {
-    if (!n.items.some((i) => live.has(i)) && n.type !== 'io.param' && n.type !== 'io.trigger') continue;
-    if (n.type === 'io.param') params.push(n);
-    else if (n.type === 'io.trigger') triggers.push(n);
+    const role = n.def.role;
+    if (!n.items.some((i) => live.has(i)) && role !== 'param' && role !== 'trigger') continue;
+    if (role === 'param') params.push(n);
+    else if (role === 'trigger') triggers.push(n);
     else if (n.type === 'io.audio_in') nAudioIn = Math.max(nAudioIn, (n.props.channel | 0) + 1);
     else if (n.type === 'io.audio_out') {
       const ch = n.props.channel | 0;
@@ -493,8 +518,8 @@ export function compile(graph, lib, opts = {}) {
     const lines = [];
     const decl = (t, nm) => (member ? '' : `${cType(t)} `) + nm;
     if (it.kind === 'io') {
-      if (n.type === 'io.param') lines.push(`const float ${vname(n, 'value')} = p_[${n.ioIndex}];`);
-      else if (n.type === 'io.trigger') {
+      if (n.def.role === 'param') lines.push(`const float ${vname(n, 'value')} = p_[${n.ioIndex}];`);
+      else if (n.def.role === 'trigger') {
         lines.push(`const bool ${vname(n, 'trig')} = trig_[${n.ioIndex}];`);
         lines.push(`const float ${vname(n, 'velocity')} = vel_[${n.ioIndex}];`);
       } else if (n.type === 'io.audio_in') lines.push(`const float ${vname(n, 'out')} = in[${n.props.channel | 0}][i];`);
@@ -691,8 +716,8 @@ export function compile(graph, lib, opts = {}) {
     source: c.join('\n'),
     info: {
       name,
-      params: params.map((n) => ({ ...n.props, id: n.id })),
-      triggers: triggers.map((n) => ({ name: n.props.name, id: n.id })),
+      params: params.map((n) => ({ ...n.props, id: n.id, widget: n.def.widget || 'param' })),
+      triggers: triggers.map((n) => ({ name: n.props.name, id: n.id, widget: n.def.widget || 'trigger' })),
       audioIn: nAudioIn,
       audioOut: nAudioOut,
       nodeRates,

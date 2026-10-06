@@ -71,7 +71,9 @@ const hashOf = (graph) => crypto.createHash('sha1').update(JSON.stringify(graph)
 const hostCache = new Map();
 function hostBuild(graph, lib) {
   const g = JSON.parse(JSON.stringify(graph));
+  // Editor-only data (layout, frames, probe list) does not change the build.
   for (const n of Object.values(g.nodes || {})) delete n.pos;
+  for (const k of ['frames', 'probes', 'listen', 'doc', 'label', 'targets']) delete g[k];
   g.name = 'preview';
   const libKey = [...lib.nodes.values()].map((d) => d.origin + (d.subgraph ? JSON.stringify(d.graph) : '')).join('|');
   const key = hashOf({ g, libKey });
@@ -108,16 +110,17 @@ async function api(req, res, url) {
     }
   }
   if (route === '/api/preview') {
-    let info, audition;
+    // body.probes: wire sources ("node.port") rendered as extra channels
+    // after the patch's own outputs (see compileForEditor).
+    let c;
     try {
-      const c = compileForEditor(body.graph, lib, {});
-      info = c.info;
-      audition = c.audition;
+      c = compileForEditor(body.graph, lib, { probes: body.probes || [] });
     } catch (e) {
       return send(res, 200, { ok: false, error: e.message });
     }
+    const info = c.info;
     const t0 = Date.now();
-    const b = hostBuild(audition.graph, audition.lib);
+    const b = hostBuild(c.preview, lib);
     if (!b.ok) return send(res, 200, { ok: false, error: 'host build failed', log: b.log });
     const t1 = Date.now();
     const wav = path.join(path.dirname(b.exe), `render_${process.pid}.wav`);

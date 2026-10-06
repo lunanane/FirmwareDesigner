@@ -48,11 +48,21 @@ inline float SoftClip(float x) {
   return x < 0.f ? -y : y;
 }
 
+// Toggle params bound to a button latch on each press.
+bool param_latch[Patch::kNumParams > 0 ? Patch::kNumParams : 1];
+bool param_button_was[Patch::kNumParams > 0 ? Patch::kNumParams : 1];
+bool trig_button_was[Patch::kNumTriggers > 0 ? Patch::kNumTriggers : 1];
+
 void UpdateParams() {
   for (int i = 0; i < Patch::kNumParams; ++i) {
     const fd::ParamInfo& p = Patch::kParams[i];
     float u;  // 0..1
-    if (kFdParamSource[i].kind == kSrcPot) u = hw.pot[kFdParamSource[i].index];
+    if (kFdParamSource[i].kind == kSrcButton) {
+      const bool down = hw.button[kFdParamSource[i].index];
+      if (down && !param_button_was[i]) param_latch[i] = !param_latch[i];
+      param_button_was[i] = down;
+      u = param_latch[i] ? 1.0f : 0.0f;
+    } else if (kFdParamSource[i].kind == kSrcPot) u = hw.pot[kFdParamSource[i].index];
     else if (kFdParamSource[i].kind == kSrcCv) {
       const int c = kFdParamSource[i].index;
       u = hw.cv_plugged[c] ? hw.cv[c] * (1.0f / 5.0f) : (p.def - p.min) / (p.max - p.min);
@@ -66,6 +76,15 @@ void UpdateParams() {
 void DetectTriggers() {
   for (int t = 0; t < Patch::kNumTriggers; ++t) {
     const int k = kFdTrigSource[t].kind, idx = kFdTrigSource[t].index;
+    if (k == kSrcButton) {  // press edge, full accent (buttons are debounced in hw)
+      const bool down = hw.button[idx];
+      if (down && !trig_button_was[t]) {
+        patch.trigger(t, 1.0f);
+        trig_count[t] = trig_count[t] + 1;
+      }
+      trig_button_was[t] = down;
+      continue;
+    }
     float level;
     if (k == kSrcGate) level = (idx == 0 ? hw.som.gate_in_1.State() : hw.som.gate_in_2.State()) ? 5.0f : 0.0f;
     else if (k == kSrcCv) level = hw.cv_plugged[idx] ? hw.ReadCvNow(idx) : 0.0f;

@@ -1,0 +1,47 @@
+{
+  "format": "fd-graph/1",
+  "name": "controls_demo",
+  "label": "FD Controls Demo",
+  "doc": "UI control nodes driving the Plaits kick and hat: click the buttons, drag the knobs, slider and encoder, flip the toggle - the preview follows live. On hardware the controls become NT parameters / ArPlus pots and buttons.",
+  "targets": {
+    "distingnt": {"guid": "FdCd"},
+    "arplus": {"bind": {"Kick": "gate:0", "Hat": "gate:1"}}
+  },
+  "frames": [
+    {"id": "panel", "title": "Panel", "color": "#4fa3ff", "x": 24, "y": 8, "w": 776, "h": 128}
+  ],
+  "nodes": {
+    "kick_btn": {"type": "io.button", "props": {"name": "Kick"}, "pos": [40, 40]},
+    "pitch":    {"type": "io.knob", "props": {"name": "Pitch", "min": 30, "max": 120, "default": 52, "unit": "hz", "decimals": 1}, "pos": [160, 40]},
+    "decay":    {"type": "io.slider", "props": {"name": "Decay", "min": 0, "max": 1, "default": 0.55}, "pos": [256, 40]},
+    "tone":     {"type": "io.knob", "props": {"name": "Tone", "min": 0, "max": 1, "default": 0.45}, "pos": [432, 40]},
+    "punch":    {"type": "io.encoder", "props": {"name": "Punch", "min": 0, "max": 1, "default": 0.6}, "pos": [528, 40]},
+    "drive_on": {"type": "io.toggle", "props": {"name": "Drive", "min": 0, "max": 1, "default": 1, "decimals": 0}, "pos": [624, 40]},
+    "hat_btn":  {"type": "io.button", "props": {"name": "Hat"}, "pos": [624, 88]},
+
+    "f0":   {"type": "math.hz_to_f0", "pos": [160, 168]},
+    "kick": {"type": "plaits.analog_bass_drum", "values": {"self_fm": 0.35}, "pos": [40, 240]},
+    "hat":  {"type": "plaits.hi_hat", "values": {"f0": 0.0086, "tone": 0.6, "decay": 0.3, "noisiness": 0.2}, "pos": [624, 240]},
+    "drive": {"type": "core.code", "pos": [40, 320], "props": {"code": "# drive switch: tanh saturation when on\ndriven = tanh(kick * 3) * 0.6\nout y = drive_on > 0.5 ? driven : kick"}},
+    "mix":  {"type": "core.code", "pos": [40, 424], "props": {"code": "out left = y + 0.5 * hat\nout right = y + 0.7 * hat"}},
+    "out_l": {"type": "io.audio_out", "props": {"channel": 0}, "pos": [40, 504]},
+    "out_r": {"type": "io.audio_out", "props": {"channel": 1}, "pos": [160, 504]}
+  },
+  "edges": [
+    ["kick_btn.trig", "kick.trig"],
+    ["kick_btn.velocity", "kick.accent"],
+    ["pitch.value", "f0.hz"],
+    ["f0.out", "kick.f0"],
+    ["decay.value", "kick.decay"],
+    ["tone.value", "kick.tone"],
+    ["punch.value", "kick.attack_fm"],
+    ["hat_btn.trig", "hat.trig"],
+    ["hat_btn.velocity", "hat.accent"],
+    ["kick.out", "drive.kick"],
+    ["drive_on.value", "drive.drive_on"],
+    ["drive.y", "mix.y"],
+    ["hat.out", "mix.hat"],
+    ["mix.left", "out_l.in"],
+    ["mix.right", "out_r.in"]
+  ]
+}

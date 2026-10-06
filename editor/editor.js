@@ -2,18 +2,31 @@
 // (tools/serve.mjs). No dependencies.
 //
 // Data model = the graph file format (fd-graph/1): nodes {id: {type, props,
-// values, pos}}, edges [["a.out", "b.in"]]. Every edit snapshots the graph for
-// undo, re-renders the SVG and (debounced) recompiles; the compiler's per-node
-// rates colour the nodes and wires.
+// values, pos}}, edges [["a.out", "b.in"]], plus editor-only data the
+// compiler ignores: probes (probed wire sources), frames (visual groups).
+// Every edit snapshots the graph for undo, re-renders the SVG and (debounced)
+// recompiles; the compiler's per-node rates colour the nodes and wires.
+//
+// Look and feel follows vvvv: compact nodes with a left-aligned outline and
+// pins packed from the left, so nodes aligned on their left edge get straight
+// wires. Pin names appear when the pointer comes near a node (labels.js).
 
 import { groupNodes, ungroupNode, codifyNodes, expandCode, makePortOf, portsOfNode } from '/shared/graph_ops.mjs';
 import { FUNCS } from '/shared/expr_lang.mjs';
+import { createCodeEditor, tokens } from './code_editor.js';
+import { layoutRows, boxDistance, TYPE_SYMBOL, ROW_H } from './labels.js';
+import { SCOPE_W, SCOPE_H, summarize, layoutColumn, wavePath } from './probes.js';
+import { WIDGET_SIZE, drawWidget, dragValue, fmt as fmtWidget } from './widgets.js';
 
 const $ = (id) => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
 
-const PIN_GAP = 58, NODE_MIN_W = 100, NODE_H = 50, PIN_R = 5;
+const GRID = 8;                       // snap grid (hold Alt to move freely)
+const NODE_H = 26, PIN_PAD = 7, PIN_STEP = 18, PIN_W = 9, PIN_H = 4;
+const CODE_LINE_H = 14;
+const LABEL_RADIUS = 36;              // pointer distance that shows pin names
 const STEPS = 16;
+const FRAME_COLORS = ['#4fa3ff', '#ff9b3d', '#8ce99a', '#b07cff', '#ffd24f', '#ff6b9d'];
 
 const S = {
   lib: new Map(),
@@ -23,6 +36,7 @@ const S = {
   view: { x: 40, y: 30, k: 1 },
   sel: new Set(),
   selEdge: -1,
+  selFrame: null,
   info: null,
   error: null,
   undo: [],
@@ -31,6 +45,12 @@ const S = {
   pattern: {},        // trigger name -> [0 | 1 | 2] per step (2 = accent)
   values: {},         // param name -> preview value
   audio: null,
+  hover: null,        // node id whose pin labels are shown
+  listen: null,       // probed source currently played instead of the outputs
+  render: null,       // last preview render {data, channels, sr, probes, outChannels}
+  probeData: {},      // source -> waveform summary
+  pressed: null,      // button widget being held
+  codeEditor: null,   // {id, editor}
 };
 
 // ------------------------------------------------------------------ API
@@ -43,8 +63,7 @@ async function api(url, body) {
 }
 
 function log(text, cls) {
-  const el = $('tab-log');
-  el.textContent = text;
+  $('tab-log').textContent = text;
   setStatus(text.split('\n').filter(Boolean).pop() || '', cls);
 }
 
@@ -72,38 +91,47 @@ const outs = (n) => portsOf(n).outputs;
 const splitEnd = (s) => { const k = s.lastIndexOf('.'); return [s.slice(0, k), s.slice(k + 1)]; };
 const isCode = (n) => defOf(n)?.kind === 'code';
 const codeLines = (n) => String(n.props?.code ?? defOf(n).props.code.default).split('\n');
-const CODE_LINE_H = 13;
-
-function nodeWidth(n) {
-  const d = defOf(n);
-  const pins = Math.max(ins(n).length, outs(n).length);
-  const label = (titleOf(n).length * 6.6) + 24;
-  const code = isCode(n) ? Math.min(1100, Math.max(...codeLines(n).map((l) => l.length)) * 6.6 + 28) : 0;
-  return Math.max(NODE_MIN_W, pins * PIN_GAP, label, code, d && d.kind === 'io' ? 120 : 0);
-}
-
-function nodeH(n) {
-  return isCode(n) ? 44 + codeLines(n).length * CODE_LINE_H : NODE_H;
-}
+const widgetOf = (n) => (WIDGET_SIZE[defOf(n)?.widget] ? defOf(n).widget : null);
+const snap = (v) => Math.round(v / GRID) * GRID;
+const propOf = (n, k) => (n.props && n.props[k] !== undefined ? n.props[k] : defOf(n)?.props?.[k]?.default);
 
 function titleOf(n) {
   const d = defOf(n);
   if (!d) return `? ${n.type}`;
   const p = n.props || {};
-  if (n.type === 'io.param' || n.type === 'io.trigger') return `${d.label}: ${p.name ?? d.props.name.default}`;
+  if (d.role === 'param' || d.role === 'trigger') return `${d.label}: ${p.name ?? d.props.name.default}`;
   if (n.type === 'io.audio_out' || n.type === 'io.audio_in') return `${d.label} ${(p.channel ?? 0) + 1}`;
   if (d.kind === 'inlet' || d.kind === 'outlet') return `${d.label}: ${p.name ?? ''}`;
   if (n.type === 'math.const') return String(n.values?.value ?? 1);
   return d.label;
 }
 
+function nodeWidth(n) {
+  const wk = widgetOf(n);
+  if (wk) return WIDGET_SIZE[wk][0];
+  const pins = Math.max(ins(n).length, outs(n).length);
+  const pinSpan = PIN_PAD * 2 + Math.max(0, pins - 1) * PIN_STEP + PIN_W;
+  const label = titleOf(n).length * 6.4 + 22;
+  const code = isCode(n) ? Math.min(900, Math.max(...codeLines(n).map((l) => l.length)) * 6.6 + 26) : 0;
+  return snap(Math.max(56, pinSpan, label, code) + GRID / 2);
+}
+
+function nodeH(n) {
+  const wk = widgetOf(n);
+  if (wk) return WIDGET_SIZE[wk][1];
+  return isCode(n) ? 16 + codeLines(n).length * CODE_LINE_H : NODE_H;
+}
+
+// Pins are packed from the left edge (vvvv): pin i is at the same x on every
+// node, so left-aligned nodes connect with straight vertical wires.
+function pinX(n, i) {
+  return n.pos[0] + PIN_PAD + i * PIN_STEP + PIN_W / 2;
+}
+
 function pinPos(n, port, dir) {
   const list = dir === 'in' ? ins(n) : outs(n);
-  const i = list.findIndex((p) => p.name === port);
-  const w = nodeWidth(n);
-  const gap = w / Math.max(1, list.length);
-  const x = n.pos[0] + gap * (i + 0.5);
-  return [x, dir === 'in' ? n.pos[1] : n.pos[1] + nodeH(n)];
+  const i = Math.max(0, list.findIndex((p) => p.name === port));
+  return [pinX(n, i), dir === 'in' ? n.pos[1] : n.pos[1] + nodeH(n)];
 }
 
 function uniqueId(base) {
@@ -126,7 +154,13 @@ function changed({ recompile = true } = {}) {
   if (recompile) scheduleCompile();
 }
 
-// Longest-path layering, top-down.
+const fmtVal = (v) => (typeof v === 'number' ? String(+v.toPrecision(4)) : String(v));
+const isConnected = (id, port) => S.graph.edges.some(([, b]) => b === `${id}.${port}`);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ------------------------------------------------------------------ layout
+
+// Longest-path layering, top-down; nodes in a chain share their left edge.
 function arrange(onlyMissing) {
   const ids = Object.keys(S.graph.nodes);
   const depth = Object.fromEntries(ids.map((id) => [id, 0]));
@@ -156,8 +190,7 @@ function arrange(onlyMissing) {
     }
     if (!moved) break;
   }
-  // Sinks with no successors sink to the bottom layer only via their inputs;
-  // sources are pulled down next to their first consumer.
+  // Sources are pulled down next to their first consumer.
   for (let pass = 0; pass < ids.length; ++pass) {
     let moved = false;
     for (const id of ids) {
@@ -184,28 +217,38 @@ function arrange(onlyMissing) {
       l.sort((a, b) => key(a) - key(b));
     }
   }
-  let y = 30;
+  let y = 32;
   layers.forEach((list) => {
     let x = 40;
     for (const id of list) {
       const n = S.graph.nodes[id];
-      if (onlyMissing && n.pos) continue;
-      n.pos = [x, y];
-      x += nodeWidth(n) + 30;
+      // A node fed by one node right above starts at that node's left edge.
+      const p = preds(id);
+      if (p.length === 1 && S.graph.nodes[p[0]].pos && S.graph.nodes[p[0]].pos[0] >= x) x = S.graph.nodes[p[0]].pos[0];
+      if (!(onlyMissing && n.pos)) n.pos = [snap(x), snap(y)];
+      x = n.pos[0] + nodeWidth(n) + 32;
     }
-    y += Math.max(NODE_H, ...list.map((id) => nodeH(S.graph.nodes[id]))) + 45;
+    y += Math.max(NODE_H, ...list.map((id) => nodeH(S.graph.nodes[id]))) + 40;
   });
 }
 
+function bounds(ids) {
+  const ns = ids.map((id) => S.graph.nodes[id]).filter(Boolean);
+  if (!ns.length) return null;
+  return {
+    x0: Math.min(...ns.map((n) => n.pos[0])), y0: Math.min(...ns.map((n) => n.pos[1])),
+    x1: Math.max(...ns.map((n) => n.pos[0] + nodeWidth(n))), y1: Math.max(...ns.map((n) => n.pos[1] + nodeH(n))),
+  };
+}
+
 function fitView() {
-  const ns = Object.values(S.graph.nodes);
-  if (!ns.length) return;
-  const x0 = Math.min(...ns.map((n) => n.pos[0])), y0 = Math.min(...ns.map((n) => n.pos[1]));
-  const x1 = Math.max(...ns.map((n) => n.pos[0] + nodeWidth(n))), y1 = Math.max(...ns.map((n) => n.pos[1] + nodeH(n)));
+  const b = bounds(Object.keys(S.graph.nodes));
+  if (!b) return;
+  const x0 = b.x0 - (probeList().length ? SCOPE_W + 80 : 0);
   const r = svg.getBoundingClientRect();
   // Fit, but stay readable: deep graphs start at the top and scroll down.
-  const k = Math.min(1.2, Math.max(0.55, Math.min((r.width - 60) / (x1 - x0), (r.height - 70) / (y1 - y0))));
-  S.view = { k, x: 30 - x0 * k + Math.max(0, (r.width - 60 - (x1 - x0) * k) / 2), y: 25 - y0 * k };
+  const k = Math.min(1.25, Math.max(0.6, Math.min((r.width - 60) / (b.x1 - x0), (r.height - 70) / (b.y1 - b.y0))));
+  S.view = { k, x: 30 - x0 * k + Math.max(0, (r.width - 60 - (b.x1 - x0) * k) / 2), y: 30 - b.y0 * k };
 }
 
 // ------------------------------------------------------------------ rendering
@@ -218,20 +261,51 @@ function el(tag, attrs = {}, parent) {
 }
 
 function edgePath(x1, y1, x2, y2) {
-  const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+  if (Math.abs(x1 - x2) < 0.5 && y2 > y1) return `M${x1},${y1} L${x2},${y2}`;   // aligned: straight
+  const dy = Math.max(24, Math.abs(y2 - y1) / 2);
   return `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
 }
 
-function rateOf(id) {
-  return S.info && S.info.nodeRates ? S.info.nodeRates[id] : undefined;
-}
+const rateOf = (id) => (S.info && S.info.nodeRates ? S.info.nodeRates[id] : undefined);
+const probeList = () => (S.graph.probes || []).filter((s) => S.graph.nodes[splitEnd(s)[0]]);
+const valueOf = (n) => {
+  const name = propOf(n, 'name');
+  return S.values[name] !== undefined ? S.values[name] : Number(propOf(n, 'default') ?? 0);
+};
 
 function render() {
   const g = S.graph;
   $('world').setAttribute('transform', `translate(${S.view.x},${S.view.y}) scale(${S.view.k})`);
-  const E = $('edges'), N = $('nodes');
+  renderFrames();
+  renderEdges();
+  renderNodes();
+  renderScopes();
+  renderOverlay();
+  renderAlignBar();
+  if (S.codeEditor) placeCodeEditor();
+}
+
+function renderFrames() {
+  const F = $('frames');
+  F.textContent = '';
+  for (const f of S.graph.frames || []) {
+    const grp = el('g', { class: `frame ${S.selFrame === f.id ? 'sel' : ''}`, transform: `translate(${f.x},${f.y})` }, F);
+    el('rect', { class: 'frameBody', width: f.w, height: f.h, rx: 6, style: `--fc:${f.color}` }, grp);
+    const head = el('rect', { class: 'frameHead', width: f.w, height: 20, rx: 6, style: `--fc:${f.color}`, 'data-frame-head': f.id }, grp);
+    el('text', { class: 'frameTitle', x: 8, y: 14 }, grp).textContent = f.title;
+    el('rect', { class: 'frameResize', x: f.w - 12, y: f.h - 12, width: 12, height: 12, 'data-frame-resize': f.id }, grp);
+    head.addEventListener('dblclick', (ev) => {
+      ev.stopPropagation();
+      const t = prompt('Frame title:', f.title);
+      if (t !== null) { snapshot(); f.title = t; changed({ recompile: false }); }
+    });
+  }
+}
+
+function renderEdges() {
+  const g = S.graph, E = $('edges');
   E.textContent = '';
-  N.textContent = '';
+  const probed = new Set(probeList());
   g.edges.forEach(([a, b], i) => {
     const [na, pa] = splitEnd(a), [nb, pb] = splitEnd(b);
     const A = g.nodes[na], B = g.nodes[nb];
@@ -240,69 +314,138 @@ function render() {
     const [x2, y2] = pinPos(B, pb, 'in');
     const d = edgePath(x1, y1, x2, y2);
     const r = rateOf(na);
-    el('path', { d, class: `edge ${r ? 'r-' + r : ''} ${S.selEdge === i ? 'sel' : ''}` }, E);
+    el('path', { d, class: `edge ${r ? 'r-' + r : ''} ${S.selEdge === i ? 'sel' : ''} ${probed.has(a) ? 'probed' : ''}` }, E);
     const hit = el('path', { d, class: 'edgeHit', 'data-edge': i }, E);
     hit.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation();
+      if (ev.altKey) return toggleProbe(a);   // Alt+click: show / hide the signal
       S.sel.clear();
+      S.selFrame = null;
       S.selEdge = i;
       render();
       inspect();
     });
   });
+}
+
+function renderNodes() {
+  const g = S.graph, N = $('nodes');
+  N.textContent = '';
   const errNode = S.error && /node ([A-Za-z0-9_-]+)/.exec(S.error);
   for (const [id, n] of Object.entries(g.nodes)) {
     const d = defOf(n);
-    const w = nodeWidth(n);
+    const w = nodeWidth(n), h = nodeH(n);
     const r = rateOf(id);
+    const wk = widgetOf(n);
     const cls = ['node', S.sel.has(id) ? 'sel' : '', r ? 'r-' + r : '', d && d.kind === 'subgraph' ? 'subgraph' : '',
-      S.info && !r && d && d.kind !== 'io' ? 'dead' : '', errNode && errNode[1] === id ? 'err' : ''].join(' ');
+      wk ? 'widget' : '', isCode(n) ? 'code' : '', S.hover === id ? 'hover' : '',
+      S.info && !r && d && d.kind !== 'io' && !d.role ? 'dead' : '', errNode && errNode[1] === id ? 'err' : ''].join(' ');
     const grp = el('g', { class: cls, 'data-node': id, transform: `translate(${n.pos[0]},${n.pos[1]})` }, N);
-    const h = nodeH(n);
-    el('rect', { class: 'body', width: w, height: h, rx: 5 }, grp);
-    el('rect', { class: 'rateBar', x: 0, y: h / 2 - 9, width: 3, height: 18, rx: 1 }, grp);
-    if (isCode(n)) {
-      // The code itself, monospace, between the pin rows.
-      codeLines(n).forEach((line, k) => {
-        const t = el('text', { class: 'codeText', x: 12, y: 30 + k * CODE_LINE_H }, grp);
-        t.textContent = line;
+    el('rect', { class: 'body', width: w, height: h, rx: 3 }, grp);
+    el('rect', { class: 'rateBar', x: 0, y: 0, width: 3, height: h, rx: 1.5 }, grp);
+    if (wk) {
+      drawWidget(el, grp, wk, { w, h, value: valueOf(n), min: Number(propOf(n, 'min') ?? 0), max: Number(propOf(n, 'max') ?? 1),
+        decimals: propOf(n, 'decimals'), unit: propOf(n, 'unit'), name: propOf(n, 'name'), pressed: S.pressed === id });
+      el('rect', { class: 'widgetHit', x: 4, y: 6, width: w - 8, height: h - 12, 'data-widget': id }, grp);
+    } else if (isCode(n)) {
+      tokens(codeLines(n).join('\n')).forEach((line, k) => {
+        const t = el('text', { class: 'codeText', x: 10, y: 19 + k * CODE_LINE_H }, grp);
+        for (const tok of line) el('tspan', tok.cls ? { class: tok.cls } : {}, t).textContent = tok.text;
       });
-      if (portsOf(n).error) {
-        const t = el('text', { class: 'codeErr', x: w - 8, y: h - 18, 'text-anchor': 'end' }, grp);
-        t.textContent = '⚠ ' + portsOf(n).error;
-      }
+      if (portsOf(n).error) el('text', { class: 'codeErr', x: w - 6, y: h - 5, 'text-anchor': 'end' }, grp).textContent = '⚠ ' + portsOf(n).error;
     } else {
-      const title = el('text', { class: 'title', x: w / 2, y: h / 2 + 4, 'text-anchor': 'middle' }, grp);
-      title.textContent = titleOf(n);
+      el('text', { class: 'title', x: 9, y: 17 }, grp).textContent = titleOf(n);
+      if (d && d.kind === 'subgraph') el('text', { class: 'sub', x: w - 6, y: 17, 'text-anchor': 'end' }, grp).textContent = '⧉';
     }
-    const list = (dir) => (dir === 'in' ? ins(n) : outs(n));
     for (const dir of ['in', 'out']) {
-      const ports = list(dir);
-      const gap = w / Math.max(1, ports.length);
-      ports.forEach((p, i) => {
-        const x = gap * (i + 0.5), y = dir === 'in' ? 0 : h;
-        const lbl = el('text', { class: 'plabel', x, y: dir === 'in' ? 13 : h - 6, 'text-anchor': 'middle' }, grp);
-        let text = p.name;
-        if (dir === 'in' && !isConnected(id, p.name)) {
-          const v = n.values && n.values[p.name] !== undefined ? n.values[p.name] : p.default;
-          if (v !== undefined && ports.length <= 6) text += `=${fmtVal(v)}`;
-        }
-        lbl.textContent = text;
-        const pin = el('circle', { class: `pin t-${p.type || 'float'}`, cx: x, cy: y, r: PIN_R,
+      (dir === 'in' ? ins(n) : outs(n)).forEach((p, i) => {
+        const x = PIN_PAD + i * PIN_STEP, y = dir === 'in' ? -PIN_H / 2 : h - PIN_H / 2;
+        const connected = dir === 'in' ? isConnected(id, p.name) : S.graph.edges.some(([a]) => a === `${id}.${p.name}`);
+        el('rect', { class: `pin t-${p.type || 'float'} ${connected ? 'on' : ''}`, x, y, width: PIN_W, height: PIN_H, rx: 1 }, grp);
+        el('rect', { class: 'pinHit', x: x - 4, y: y - 6, width: PIN_W + 8, height: PIN_H + 12,
           'data-pin': `${id}.${p.name}`, 'data-dir': dir }, grp);
-        const tip = el('title', {}, pin);
-        tip.textContent = `${p.name} (${p.type || 'float'})${p.doc ? ' - ' + p.doc : ''}`;
       });
-    }
-    if (d && d.kind === 'subgraph') {
-      const sub = el('text', { class: 'sub', x: w - 6, y: h / 2 + 4, 'text-anchor': 'end' }, grp);
-      sub.textContent = '⧉';
     }
   }
 }
 
-const fmtVal = (v) => (typeof v === 'number' ? String(+v.toPrecision(4)) : String(v));
-const isConnected = (id, port) => S.graph.edges.some(([, b]) => b === `${id}.${port}`);
+// Pin names of the hovered node, fanned out so none overlap.
+function renderOverlay() {
+  const O = $('overlay');
+  O.textContent = '';
+  const id = S.hover;
+  const n = id && S.graph.nodes[id];
+  if (!n) return;
+  const top = n.pos[1], bottom = n.pos[1] + nodeH(n);
+  const wiring = drag && drag.kind === 'wire';
+  for (const dir of ['in', 'out']) {
+    if (wiring && drag.dir === dir) continue;   // while wiring, only the pins you can drop on
+    const items = (dir === 'in' ? ins(n) : outs(n)).map((p, i) => {
+      let text = p.name;
+      if (dir === 'in' && !isConnected(id, p.name)) {
+        const v = n.values && n.values[p.name] !== undefined ? n.values[p.name] : p.default;
+        if (v !== undefined && v !== '') text += ` = ${fmtVal(v)}`;
+      }
+      return { x: pinX(n, i), text, type: p.type || 'float' };
+    });
+    for (const L of layoutRows(items)) {
+      const y = dir === 'in' ? top - 12 - L.row * ROW_H : bottom + 12 + L.row * ROW_H;
+      const pinY = dir === 'in' ? top - 3 : bottom + 3;
+      el('line', { class: 'lblLead', x1: L.x, y1: pinY, x2: L.x, y2: dir === 'in' ? y + 4 : y - 4 }, O);
+      el('rect', { class: `lblBox t-${L.type}`, x: L.x0, y: y - 6.5, width: L.w, height: 13, rx: 3 }, O);
+      el('text', { class: `lblSym t-${L.type}`, x: L.x0 + 4, y: y + 3.5 }, O).textContent = TYPE_SYMBOL[L.type] || '●';
+      el('text', { class: 'lblText', x: L.x0 + 14, y: y + 3.5 }, O).textContent = L.text;
+    }
+  }
+}
+
+// Probe scopes in a column left of the patch, each level with its wire.
+function renderScopes() {
+  const G = $('scopes');
+  G.textContent = '';
+  const probes = probeList();
+  if (!probes.length) return;
+  const b = bounds(Object.keys(S.graph.nodes));
+  const colX = b.x0 - SCOPE_W - 70;
+  const entries = probes.map((source) => {
+    const [nid, port] = splitEnd(source);
+    const [ax, ay] = pinPos(S.graph.nodes[nid], port, 'out');
+    return { source, anchorX: ax, anchorY: ay + 10 };
+  });
+  layoutColumn(entries).forEach((e, k) => {
+    const grp = el('g', { class: `scope ${S.listen === e.source ? 'listening' : ''}`, transform: `translate(${colX},${e.y})` }, G);
+    el('path', { class: 'scopeLead', d: `M${SCOPE_W},${SCOPE_H / 2} C${SCOPE_W + 40},${SCOPE_H / 2} ${e.anchorX - colX - 40},${e.anchorY - e.y} ${e.anchorX - colX},${e.anchorY - e.y}` }, grp);
+    el('circle', { class: 'scopeAnchor', cx: e.anchorX - colX, cy: e.anchorY - e.y, r: 3.5 }, grp);
+    el('rect', { class: 'scopeBg', width: SCOPE_W, height: SCOPE_H, rx: 4 }, grp);
+    el('line', { class: 'scopeZero', x1: 0, y1: SCOPE_H / 2, x2: SCOPE_W, y2: SCOPE_H / 2 }, grp);
+    const sum = S.probeData[e.source];
+    if (sum) {
+      el('path', { class: 'scopeWave', d: wavePath(sum, SCOPE_W, SCOPE_H, Math.max(sum.peak, 1e-6)) }, grp);
+      el('text', { class: 'scopePeak', x: SCOPE_W - 4, y: SCOPE_H - 4, 'text-anchor': 'end' }, grp).textContent = `±${fmtVal(sum.peak)}`;
+      el('line', { class: 'playhead', x1: 0, y1: 0, x2: 0, y2: SCOPE_H, 'data-playhead': 1 }, grp);
+    } else {
+      el('text', { class: 'scopeHint', x: SCOPE_W / 2, y: SCOPE_H / 2 + 4, 'text-anchor': 'middle' }, grp)
+        .textContent = S.audio && S.audio.playing ? 'rendering…' : '▶ Play to see the signal';
+    }
+    el('text', { class: 'scopeName', x: 6, y: 12 }, grp).textContent = e.source;
+    const lis = el('text', { class: 'scopeBtn listen', x: SCOPE_W - 34, y: 13, 'data-listen': e.source }, grp);
+    lis.textContent = '🎧';
+    el('title', {}, lis).textContent = 'Listen to this wire (L)';
+    const x = el('text', { class: 'scopeBtn', x: SCOPE_W - 14, y: 13, 'data-unprobe': e.source }, grp);
+    x.textContent = '✕';
+    el('title', {}, x).textContent = 'Remove the probe';
+  });
+}
+
+// Alignment bar above a multi-selection.
+function renderAlignBar() {
+  const bar = $('alignBar');
+  const b = S.sel.size >= 2 ? bounds([...S.sel]) : null;
+  if (!b) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.style.left = `${Math.max(4, S.view.x + b.x0 * S.view.k)}px`;
+  bar.style.top = `${Math.max(4, S.view.y + b.y0 * S.view.k - 72)}px`;
+}
 
 // ------------------------------------------------------------------ interaction
 
@@ -317,8 +460,25 @@ function toWorld(ev) {
 svg.addEventListener('pointerdown', (ev) => {
   svg.focus();
   $('quickAdd').hidden = true;
-  const pin = ev.target.closest('[data-pin]');
-  const node = ev.target.closest('[data-node]');
+  const t = ev.target;
+  if (t.dataset.listen) return toggleListen(t.dataset.listen);
+  if (t.dataset.unprobe) return toggleProbe(t.dataset.unprobe);
+  if (t.dataset.frameHead || t.dataset.frameResize) {
+    const f = (S.graph.frames || []).find((x) => x.id === (t.dataset.frameHead || t.dataset.frameResize));
+    S.selFrame = f.id;
+    S.sel.clear();
+    S.selEdge = -1;
+    const inside = Object.entries(S.graph.nodes).filter(([, n]) =>
+      n.pos[0] >= f.x && n.pos[1] >= f.y && n.pos[0] + nodeWidth(n) <= f.x + f.w && n.pos[1] + nodeH(n) <= f.y + f.h).map(([k]) => k);
+    drag = { kind: t.dataset.frameHead ? 'frame' : 'frameResize', frame: f, start: toWorld(ev), orig: { ...f },
+      nodes: inside.map((k) => [k, [...S.graph.nodes[k].pos]]), moved: false };
+    svg.setPointerCapture(ev.pointerId);
+    render();
+    return;
+  }
+  const pin = t.closest('[data-pin]');
+  const widget = t.closest('[data-widget]');
+  const node = t.closest('[data-node]');
   if (pin) {
     const [id, port] = splitEnd(pin.dataset.pin);
     const dir = pin.dataset.dir;
@@ -328,12 +488,26 @@ svg.addEventListener('pointerdown', (ev) => {
         // Pick the wire up from its input end.
         snapshot();
         const [a] = S.graph.edges.splice(k, 1)[0];
-        const [na, pa] = splitEnd(a);
-        drag = { kind: 'wire', from: [na, pa], dir: 'out' };
+        drag = { kind: 'wire', from: splitEnd(a), dir: 'out' };
         changed();
       } else drag = { kind: 'wire', from: [id, port], dir: 'in' };
     } else drag = { kind: 'wire', from: [id, port], dir: 'out' };
     svg.setPointerCapture(ev.pointerId);
+    return;
+  }
+  if (widget && !ev.shiftKey) {
+    const id = widget.dataset.widget, n = S.graph.nodes[id], wk = widgetOf(n);
+    if (wk === 'button') {
+      S.pressed = id;
+      fireButton(n);
+      drag = { kind: 'button', id };
+    } else {
+      const [wx] = toWorld(ev);
+      drag = { kind: 'widget', id, wk, startValue: valueOf(n), sy: ev.clientY, moved: false, localX: wx - n.pos[0] };
+      if (wk === 'slider') setWidgetValue(n, dragValue('slider', 0, 0, Number(propOf(n, 'min')), Number(propOf(n, 'max')), false, wx - n.pos[0], nodeWidth(n)));
+    }
+    svg.setPointerCapture(ev.pointerId);
+    render();
     return;
   }
   if (node) {
@@ -341,8 +515,8 @@ svg.addEventListener('pointerdown', (ev) => {
     if (ev.shiftKey) S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id);
     else if (!S.sel.has(id)) { S.sel.clear(); S.sel.add(id); }
     S.selEdge = -1;
-    const [wx, wy] = toWorld(ev);
-    drag = { kind: 'move', start: [wx, wy], orig: [...S.sel].map((k) => [k, [...S.graph.nodes[k].pos]]), moved: false };
+    S.selFrame = null;
+    drag = { kind: 'move', start: toWorld(ev), orig: [...S.sel].map((k) => [k, [...S.graph.nodes[k].pos]]), moved: false };
     svg.setPointerCapture(ev.pointerId);
     render();
     inspect();
@@ -359,7 +533,28 @@ svg.addEventListener('pointerdown', (ev) => {
 });
 svg.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
+// The node whose pin names to show: the nearest within LABEL_RADIUS.
+function updateHover(ev) {
+  const [wx, wy] = toWorld(ev);
+  let best = null, bestD = LABEL_RADIUS / Math.max(0.5, S.view.k);
+  for (const [id, n] of Object.entries(S.graph.nodes)) {
+    if (drag && drag.kind === 'wire' && id === drag.from[0]) continue;
+    const dist = boxDistance(wx, wy, n.pos[0], n.pos[1], nodeWidth(n), nodeH(n));
+    if (dist < bestD) { best = id; bestD = dist; }
+  }
+  if (best !== S.hover) {
+    const prev = S.hover;
+    S.hover = best;
+    for (const k of [prev, best]) {
+      const g = k && $('nodes').querySelector(`[data-node="${CSS.escape(k)}"]`);
+      if (g) g.classList.toggle('hover', k === best);
+    }
+    renderOverlay();
+  }
+}
+
 svg.addEventListener('pointermove', (ev) => {
+  if (!drag || drag.kind === 'wire') updateHover(ev);
   if (!drag) return;
   if (drag.kind === 'pan') {
     const dx = ev.clientX - drag.start[0], dy = ev.clientY - drag.start[1];
@@ -367,6 +562,8 @@ svg.addEventListener('pointermove', (ev) => {
     S.view.x = drag.orig[0] + dx;
     S.view.y = drag.orig[1] + dy;
     $('world').setAttribute('transform', `translate(${S.view.x},${S.view.y}) scale(${S.view.k})`);
+    renderAlignBar();
+    if (S.codeEditor) placeCodeEditor();
   } else if (drag.kind === 'box') {
     const [wx, wy] = toWorld(ev);
     const [sx, sy] = drag.start;
@@ -384,13 +581,30 @@ svg.addEventListener('pointermove', (ev) => {
     }
     S.selEdge = -1;
     render();
-  } else if (drag.kind === 'move') {
+  } else if (drag.kind === 'move' || drag.kind === 'frame') {
     const [wx, wy] = toWorld(ev);
-    const dx = wx - drag.start[0], dy = wy - drag.start[1];
+    let dx = wx - drag.start[0], dy = wy - drag.start[1];
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 2) { snapshot(); drag.moved = true; }
     if (!drag.moved) return;
-    for (const [k, p] of drag.orig) S.graph.nodes[k].pos = [Math.round(p[0] + dx), Math.round(p[1] + dy)];
+    if (!ev.altKey) { dx = snap(dx); dy = snap(dy); }
+    if (drag.kind === 'frame') { drag.frame.x = drag.orig.x + dx; drag.frame.y = drag.orig.y + dy; }
+    for (const [k, p] of drag.kind === 'frame' ? drag.nodes : drag.orig) {
+      S.graph.nodes[k].pos = ev.altKey ? [Math.round(p[0] + dx), Math.round(p[1] + dy)] : [snap(p[0] + dx), snap(p[1] + dy)];
+    }
     render();
+  } else if (drag.kind === 'frameResize') {
+    const [wx, wy] = toWorld(ev);
+    if (!drag.moved) { snapshot(); drag.moved = true; }
+    drag.frame.w = Math.max(80, snap(drag.orig.w + wx - drag.start[0]));
+    drag.frame.h = Math.max(48, snap(drag.orig.h + wy - drag.start[1]));
+    render();
+  } else if (drag.kind === 'widget') {
+    const n = S.graph.nodes[drag.id];
+    const [wx] = toWorld(ev);
+    const lo = Number(propOf(n, 'min') ?? 0), hi = Number(propOf(n, 'max') ?? 1);
+    if (Math.abs(ev.clientY - drag.sy) > 2 || drag.wk === 'slider') drag.moved = true;
+    if (drag.wk === 'toggle' || !drag.moved) return;
+    setWidgetValue(n, dragValue(drag.wk, drag.startValue, ev.clientY - drag.sy, lo, hi, ev.shiftKey, wx - n.pos[0], nodeWidth(n)));
   } else if (drag.kind === 'wire') {
     const n = S.graph.nodes[drag.from[0]];
     const [px, py] = pinPos(n, drag.from[1], drag.dir);
@@ -406,18 +620,36 @@ svg.addEventListener('pointerup', (ev) => {
   if ((d.kind === 'pan' || d.kind === 'box') && !d.moved) {
     if (!d.add) S.sel.clear();
     S.selEdge = -1;
+    S.selFrame = null;
     render();
     inspect();
   } else if (d.kind === 'box') {
     $('selBox').setAttribute('hidden', '');
+    render();
     inspect();
-    if (S.sel.size) setStatus(`${S.sel.size} nodes selected · Ctrl+E codify · Ctrl+G group`, '');
-  } else if (d.kind === 'move' && d.moved) {
+    if (S.sel.size) setStatus(`${S.sel.size} nodes selected · Ctrl+E codify · Ctrl+G group · F frame`, '');
+  } else if ((d.kind === 'move' || d.kind === 'frame' || d.kind === 'frameResize') && d.moved) {
     S.dirty = true;
+    inspect();
+  } else if (d.kind === 'widget') {
+    const n = S.graph.nodes[d.id];
+    if (d.wk === 'toggle' && !d.moved) setWidgetValue(n, valueOf(n) >= 0.5 ? 0 : 1);
+    commitWidget(n);
+  } else if (d.kind === 'button') {
+    S.pressed = null;
+    render();
   } else if (d.kind === 'wire') {
     $('wire').setAttribute('d', '');
     const target = document.elementFromPoint(ev.clientX, ev.clientY);
-    const pin = target && target.closest && target.closest('[data-pin]');
+    let pin = target && target.closest && target.closest('[data-pin]');
+    // Dropped on a node body: take its first free pin of the right direction.
+    if (!pin && S.hover) {
+      const n = S.graph.nodes[S.hover];
+      const want = d.dir === 'out' ? 'in' : 'out';
+      const list = want === 'in' ? ins(n) : outs(n);
+      const free = list.find((p) => want === 'out' || !isConnected(S.hover, p.name)) || list[0];
+      if (free) pin = { dataset: { pin: `${S.hover}.${free.name}`, dir: want } };
+    }
     if (pin && pin.dataset.dir !== d.dir) {
       const here = `${d.from[0]}.${d.from[1]}`;
       const [a, b] = d.dir === 'out' ? [here, pin.dataset.pin] : [pin.dataset.pin, here];
@@ -429,6 +661,10 @@ svg.addEventListener('pointerup', (ev) => {
     }
     changed();
   }
+});
+
+svg.addEventListener('pointerleave', () => {
+  if (!drag && S.hover) { S.hover = null; render(); }
 });
 
 svg.addEventListener('wheel', (ev) => {
@@ -443,17 +679,94 @@ svg.addEventListener('wheel', (ev) => {
 }, { passive: false });
 
 svg.addEventListener('dblclick', (ev) => {
+  if (ev.target.closest('[data-widget]') || ev.target.closest('.scope')) return;
   const node = ev.target.closest('[data-node]');
   if (node) {
     const n = S.graph.nodes[node.dataset.node];
     const d = defOf(n);
     if (d && d.kind === 'subgraph') openGraph(d.subgraph.replace(/^graphs\//, ''), true);
+    else if (d && d.kind === 'code') openCodeEditor(node.dataset.node);
     return;
   }
   openQuickAdd(ev);
 });
 
+// ------------------------------------------------------------------ widgets
+
+function setWidgetValue(n, v) {
+  const name = propOf(n, 'name');
+  S.values[name] = v;
+  render();
+  syncPreviewControls();
+  liveRender();
+}
+
+// A widget's value is also its parameter's default, so it is saved with the
+// patch and becomes the device's power-on value.
+function commitWidget(n) {
+  const v = valueOf(n);
+  if (Number(propOf(n, 'default')) === v) return;
+  snapshot();
+  n.props = n.props || {};
+  n.props.default = Number(fmtWidget(v, Math.max(3, propOf(n, 'decimals') ?? 2)));
+  changed();
+}
+
+async function fireButton(n) {
+  if (!S.info) return;
+  const ti = S.info.triggers.findIndex((t) => t.name === propOf(n, 'name'));
+  if (ti < 0) return;
+  ensureAudio();
+  const L = ['length 2', 'block 16', 'input sine 110'];
+  S.info.params.forEach((p, i) => L.push(`0 param ${i} ${S.values[p.name] ?? p.default}`));
+  L.push(`0 trig ${ti} 1`);
+  const r = await api('/api/preview', { graph: S.graph, score: L.join('\n') + '\n', probes: activeProbes() });
+  if (!r.ok) return log(`${r.error}\n${r.log || ''}`, 'err');
+  const dec = decodeWav(r.wav);
+  const src = S.audio.ctx.createBufferSource();
+  src.buffer = toAudioBuffer(dec, r.info);
+  src.connect(S.audio.ctx.destination);
+  src.start();
+}
+
+// ------------------------------------------------------------------ probes
+
+function toggleProbe(source) {
+  snapshot();
+  const list = S.graph.probes || [];
+  S.graph.probes = list.includes(source) ? list.filter((s) => s !== source) : [...list, source];
+  if (!S.graph.probes.includes(source) && S.listen === source) S.listen = null;
+  if (!S.graph.probes.length) delete S.graph.probes;
+  setStatus(S.graph.probes && S.graph.probes.includes(source) ? `probing ${source} (scope on the left; 🎧 or L to listen)` : `probe on ${source} removed`, '');
+  // Keep the scope column in view.
+  const b = bounds(Object.keys(S.graph.nodes));
+  const colLeft = S.view.x + (b.x0 - SCOPE_W - 70) * S.view.k;
+  if (S.graph.probes && colLeft < 12) S.view.x += 12 - colLeft;
+  render();
+  inspect();
+  if (S.audio && S.audio.playing) renderPreview();
+}
+
+function toggleListen(source) {
+  if (!(S.graph.probes || []).includes(source)) toggleProbe(source);
+  S.listen = S.listen === source ? null : source;
+  setStatus(S.listen ? `listening to ${S.listen}` : 'listening to the patch outputs', '');
+  render();
+  inspect();
+  if (S.render && S.audio) restartAudio(); else if (S.audio && S.audio.playing) renderPreview();
+}
+
+const activeProbes = () => probeList();
+
+// ------------------------------------------------------------------ editing commands
+
 function deleteSelection() {
+  if (S.selFrame) {
+    snapshot();
+    S.graph.frames = (S.graph.frames || []).filter((f) => f.id !== S.selFrame);
+    S.selFrame = null;
+    return changed({ recompile: false });
+  }
   if (!S.sel.size && S.selEdge < 0) return;
   snapshot();
   if (S.selEdge >= 0) S.graph.edges.splice(S.selEdge, 1);
@@ -461,6 +774,7 @@ function deleteSelection() {
     delete S.graph.nodes[id];
     S.graph.edges = S.graph.edges.filter(([a, b]) => splitEnd(a)[0] !== id && splitEnd(b)[0] !== id);
   }
+  if (S.graph.probes) S.graph.probes = S.graph.probes.filter((s) => S.graph.nodes[splitEnd(s)[0]]);
   S.sel.clear();
   S.selEdge = -1;
   changed();
@@ -472,7 +786,7 @@ function duplicateSelection() {
   const map = {};
   for (const id of S.sel) {
     const n = JSON.parse(JSON.stringify(S.graph.nodes[id]));
-    n.pos = [n.pos[0] + 30, n.pos[1] + 30];
+    n.pos = [n.pos[0] + 2 * GRID, n.pos[1] + 2 * GRID];
     const nid = uniqueId(id);
     map[id] = nid;
     S.graph.nodes[nid] = n;
@@ -483,6 +797,51 @@ function duplicateSelection() {
   }
   S.sel = new Set(Object.values(map));
   changed();
+}
+
+// Alignment (multi-selection): left edges, top edges, even spacing.
+function align(mode) {
+  const ids = [...S.sel];
+  if (ids.length < 2) return;
+  snapshot();
+  const ns = ids.map((id) => S.graph.nodes[id]);
+  const b = bounds(ids);
+  if (mode === 'left') ns.forEach((n) => (n.pos[0] = b.x0));
+  else if (mode === 'top') ns.forEach((n) => (n.pos[1] = b.y0));
+  else if (mode === 'hdist' || mode === 'vdist') {
+    const ax = mode === 'hdist' ? 0 : 1;
+    const size = (n) => (ax ? nodeH(n) : nodeWidth(n));
+    ns.sort((p, q) => p.pos[ax] - q.pos[ax]);
+    const total = ns.reduce((s, n) => s + size(n), 0);
+    const span = (ax ? b.y1 - b.y0 : b.x1 - b.x0);
+    const gap = Math.max(GRID * 2, (span - total) / (ns.length - 1));
+    let at = ns[0].pos[ax];
+    for (const n of ns) { n.pos[ax] = snap(at); at += size(n) + gap; }
+  }
+  changed({ recompile: false });
+}
+
+function frameSelection() {
+  const b = bounds([...S.sel]);
+  if (!b) return setStatus('select nodes to frame (drag a box around them)', 'err');
+  const title = prompt('Frame title:', 'Group');
+  if (title === null) return;
+  snapshot();
+  const frames = (S.graph.frames = S.graph.frames || []);
+  const pad = 2 * GRID;
+  frames.push({ id: `f${Date.now().toString(36)}`, title, color: FRAME_COLORS[frames.length % FRAME_COLORS.length],
+    x: snap(b.x0 - pad), y: snap(b.y0 - pad - 20), w: snap(b.x1 - b.x0 + 2 * pad), h: snap(b.y1 - b.y0 + 2 * pad + 20) });
+  changed({ recompile: false });
+}
+
+function nudge(dx, dy) {
+  if (!S.sel.size) return;
+  snapshot();
+  for (const id of S.sel) {
+    const p = S.graph.nodes[id].pos;
+    S.graph.nodes[id].pos = [p[0] + dx, p[1] + dy];
+  }
+  changed({ recompile: false });
 }
 
 // ------------------------------------------------------------------ group / ungroup / codify / expand
@@ -503,7 +862,7 @@ function apply(result, sel, message) {
 
 async function groupSelection() {
   const sel = [...S.sel];
-  if (sel.length < 2) return setStatus('select two or more nodes to group (shift-click)', 'err');
+  if (sel.length < 2) return setStatus('select two or more nodes to group (drag a box)', 'err');
   const name = snake(prompt('Name of the new node:', 'my_block') || '');
   if (!name) return;
   const type = `user.${name}`;
@@ -527,7 +886,7 @@ async function ungroupSelection() {
   const id = [...S.sel][0];
   const d = defOf(S.graph.nodes[id]);
   if (d && d.kind === 'code') return expandSelection();
-  if (!d || d.kind !== 'subgraph') return setStatus('only subgraph nodes (dashed border) can be ungrouped', 'err');
+  if (!d || d.kind !== 'subgraph') return setStatus('only subgraph nodes (⧉) can be ungrouped', 'err');
   const sub = await api(`/api/graph?path=${encodeURIComponent(d.subgraph.replace(/^graphs\//, ''))}`);
   if (sub.error) return log(sub.error, 'err');
   const r = ungroupNode(S.graph, id, sub);
@@ -536,7 +895,7 @@ async function ungroupSelection() {
 
 function codifySelection() {
   const sel = [...S.sel];
-  if (!sel.length) return setStatus('select the nodes to codify (shift-click several)', 'err');
+  if (!sel.length) return setStatus('select the nodes to codify (drag a box around them)', 'err');
   const rates = (S.info && S.info.nodeRates) || {};
   let r;
   try {
@@ -565,20 +924,88 @@ function expandSelection() {
   apply(g, all, `expanded into ${all.length} nodes`);
 }
 
+// ------------------------------------------------------------------ code editor
+
+function setCode(id, text) {
+  const n = S.graph.nodes[id];
+  if (!n) return;
+  snapshot();
+  n.props = { ...(n.props || {}), code: text };
+  dropDanglingEdges(id);
+  changed();
+}
+
+function dropDanglingEdges(id) {
+  const n = S.graph.nodes[id];
+  const inNames = new Set(ins(n).map((q) => q.name)), outNames = new Set(outs(n).map((q) => q.name));
+  S.graph.edges = S.graph.edges.filter(([a, b]) => {
+    const [na, pa] = splitEnd(a), [nb, pb] = splitEnd(b);
+    return (na !== id || outNames.has(pa)) && (nb !== id || inNames.has(pb));
+  });
+}
+
+function openCodeEditor(id) {
+  closeCodeEditor();
+  const n = S.graph.nodes[id];
+  const editor = createCodeEditor({
+    title: `Code: ${id}`,
+    value: propOf(n, 'code'),
+    onApply: (text) => setCode(id, text),
+    onClose: closeCodeEditor,
+  });
+  editor.el.classList.add('floating');
+  $('canvasWrap').appendChild(editor.el);
+  S.codeEditor = { id, editor };
+  placeCodeEditor();
+  editor.focus();
+}
+
+function closeCodeEditor() {
+  if (!S.codeEditor) return;
+  S.codeEditor.editor.el.remove();
+  S.codeEditor = null;
+  svg.focus();
+}
+
+function placeCodeEditor() {
+  const n = S.graph.nodes[S.codeEditor.id];
+  if (!n) return closeCodeEditor();
+  const r = svg.getBoundingClientRect();
+  const x = S.view.x + (n.pos[0] + nodeWidth(n)) * S.view.k + 16, y = S.view.y + n.pos[1] * S.view.k;
+  const el = S.codeEditor.editor.el;
+  el.style.left = `${Math.max(8, Math.min(x, r.width - 470))}px`;
+  el.style.top = `${Math.max(8, Math.min(y, r.height - 320))}px`;
+}
+
+// ------------------------------------------------------------------ keyboard
+
 document.addEventListener('keydown', (ev) => {
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); save(false); return; }
+  const mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
+  if (mod && key === 's') { ev.preventDefault(); save(false); return; }
   if (inField) return;
+  const edgeSource = S.selEdge >= 0 && S.graph.edges[S.selEdge] ? S.graph.edges[S.selEdge][0] : null;
+  const nodeSource = () => {
+    const id = S.sel.size === 1 ? [...S.sel][0] : null;
+    const o = id && outs(S.graph.nodes[id])[0];
+    return o ? `${id}.${o.name}` : null;
+  };
   if (ev.key === 'Delete' || ev.key === 'Backspace') { deleteSelection(); ev.preventDefault(); }
-  else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z') { undoRedo(S.undo, S.redo); ev.preventDefault(); }
-  else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'y') { undoRedo(S.redo, S.undo); ev.preventDefault(); }
-  else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'd') { duplicateSelection(); ev.preventDefault(); }
-  else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'g') {
+  else if (ev.key === 'Escape') { closeCodeEditor(); S.sel.clear(); S.selEdge = -1; S.selFrame = null; render(); inspect(); }
+  else if (mod && key === 'z') { undoRedo(S.undo, S.redo); ev.preventDefault(); }
+  else if (mod && key === 'y') { undoRedo(S.redo, S.undo); ev.preventDefault(); }
+  else if (mod && key === 'd') { duplicateSelection(); ev.preventDefault(); }
+  else if (mod && key === 'a') { S.sel = new Set(Object.keys(S.graph.nodes)); render(); inspect(); ev.preventDefault(); }
+  else if (mod && key === 'g') { ev.preventDefault(); ev.shiftKey ? ungroupSelection() : groupSelection(); }
+  else if (mod && key === 'e') { ev.preventDefault(); ev.shiftKey ? expandSelection() : codifySelection(); }
+  else if (!mod && key === 'p' && (edgeSource || nodeSource())) toggleProbe(edgeSource || nodeSource());
+  else if (!mod && key === 'l' && (edgeSource || nodeSource())) toggleListen(edgeSource || nodeSource());
+  else if (!mod && key === 'f') frameSelection();
+  else if (ev.key.startsWith('Arrow')) {
+    const step = ev.shiftKey ? 4 * GRID : GRID;
+    const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+    nudge(dx, dy);
     ev.preventDefault();
-    ev.shiftKey ? ungroupSelection() : groupSelection();
-  } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'e') {
-    ev.preventDefault();
-    ev.shiftKey ? expandSelection() : codifySelection();
   }
 });
 
@@ -588,6 +1015,7 @@ function undoRedo(from, to) {
   S.graph = JSON.parse(from.pop());
   for (const id of [...S.sel]) if (!S.graph.nodes[id]) S.sel.delete(id);
   S.selEdge = -1;
+  if (S.codeEditor && S.graph.nodes[S.codeEditor.id]) S.codeEditor.editor.setValue(propOf(S.graph.nodes[S.codeEditor.id], 'code'));
   changed();
 }
 
@@ -598,10 +1026,10 @@ function addNode(type, pos) {
   if (!d) return;
   snapshot();
   const id = uniqueId(type.split('.').pop());
-  const n = { type, pos: pos.map(Math.round) };
-  if (d.kind === 'io' || d.kind === 'inlet' || d.kind === 'outlet') {
+  const n = { type, pos: pos.map(snap) };
+  if (d.kind === 'io' || d.kind === 'inlet' || d.kind === 'outlet' || d.role) {
     n.props = {};
-    if (d.props.name) n.props.name = uniqueName(d.props.name.default, type);
+    if (d.props.name) n.props.name = uniqueName(d.props.name.default, d.role || type);
     if (d.props.channel) n.props.channel = nextChannel(type);
   } else if (d.kind === 'code') {
     n.props = { code: d.props.code.default };
@@ -610,10 +1038,12 @@ function addNode(type, pos) {
   S.sel = new Set([id]);
   S.selEdge = -1;
   changed();
+  if (d.kind === 'code') openCodeEditor(id);
 }
 
-function uniqueName(base, type) {
-  const used = new Set(Object.values(S.graph.nodes).filter((n) => n.type === type).map((n) => n.props?.name));
+// Param / trigger names must be unique across all their widget kinds.
+function uniqueName(base, role) {
+  const used = new Set(Object.values(S.graph.nodes).filter((n) => (defOf(n)?.role || n.type) === role).map((n) => n.props?.name));
   let name = base, k = 1;
   while (used.has(name)) name = `${base} ${++k}`;
   return name;
@@ -637,7 +1067,8 @@ function renderPalette() {
   list.textContent = '';
   const cats = {};
   for (const d of S.lib.values()) if (matches(d, q)) (cats[d.category] = cats[d.category] || []).push(d);
-  for (const cat of Object.keys(cats).sort()) {
+  const order = (c) => (c === 'Controls' ? '0' : c === 'IO' ? '1' : '2' + c);
+  for (const cat of Object.keys(cats).sort((a, b) => order(a).localeCompare(order(b)))) {
     const h = document.createElement('div');
     h.className = 'cat';
     h.textContent = cat;
@@ -646,8 +1077,8 @@ function renderPalette() {
       const it = document.createElement('div');
       it.className = 'pitem';
       it.draggable = true;
-      it.title = `${d.type}\n${d.doc || ''}`;
-      it.innerHTML = `${esc(d.label)} <small>${d.kind === 'subgraph' ? '⧉' : ''}</small>`;
+      it.title = `${d.type}\n${d.doc || ''}${d.license ? `\nLicence: ${d.license}` : ''}`;
+      it.innerHTML = `${esc(d.label)} <small>${d.kind === 'subgraph' ? '⧉' : ''}${d.license ? ' GPL' : ''}</small>`;
       it.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/fd-node', d.type));
       it.addEventListener('click', () => {
         const r = svg.getBoundingClientRect();
@@ -712,8 +1143,6 @@ $('paletteSearch').addEventListener('input', renderPalette);
 
 // ------------------------------------------------------------------ inspector
 
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
 function field(type, value, opts, onChange) {
   let e;
   if (type === 'enum') {
@@ -730,30 +1159,6 @@ function field(type, value, opts, onChange) {
     e.type = 'checkbox';
     e.checked = value === true || value === 1;
     e.addEventListener('change', () => onChange(e.checked));
-  } else if (type === 'code') {
-    e = document.createElement('textarea');
-    e.className = 'codeEdit';
-    e.spellcheck = false;
-    e.rows = Math.max(4, String(value ?? '').split('\n').length + 1);
-    e.value = value ?? '';
-    const err = document.createElement('div');
-    err.className = 'codeErrBox';
-    const check = () => {
-      const p = portsOfNode({ props: { code: e.value } }, { kind: 'code', props: { code: { default: '' } } });
-      err.textContent = p.error ? p.error : `in: ${p.inputs.map((i) => i.name).join(', ') || '-'}   out: ${p.outputs.map((o) => o.name).join(', ')}`;
-      err.classList.toggle('bad', !!p.error);
-      return !p.error;
-    };
-    e.addEventListener('input', check);
-    e.addEventListener('change', () => { if (check()) onChange(e.value); });
-    e.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); if (check()) onChange(e.value); }
-      ev.stopPropagation();
-    });
-    setTimeout(check);
-    const wrap = document.createElement('div');
-    wrap.append(e, err);
-    return wrap;
   } else if (type === 'string') {
     e = document.createElement('input');
     e.type = 'text';
@@ -791,16 +1196,37 @@ function sect(parent, text) {
   parent.appendChild(s);
 }
 
+function button(parent, text, title, fn) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.title = title;
+  b.addEventListener('click', fn);
+  parent.appendChild(b);
+  return b;
+}
+
 function inspect() {
   const box = $('inspector');
   box.textContent = '';
   if (S.sel.size === 1) return inspectNode(box, [...S.sel][0]);
-  if (S.selEdge >= 0 && S.graph.edges[S.selEdge]) {
-    const [a, b] = S.graph.edges[S.selEdge];
-    box.innerHTML = `<h3>Connection</h3><div class="conn">${esc(a)} → ${esc(b)}</div><div class="doc">Del removes it.</div>`;
+  if (S.selEdge >= 0 && S.graph.edges[S.selEdge]) return inspectEdge(box, S.graph.edges[S.selEdge]);
+  if (S.sel.size > 1) {
+    box.insertAdjacentHTML('beforeend', `<h3>${S.sel.size} nodes</h3><div class="doc">Align them with the bar above the selection, F puts a frame around them, Ctrl+G makes them a node, Ctrl+E turns their maths into code.</div>`);
     return;
   }
   inspectGraph(box);
+}
+
+function inspectEdge(box, [a, b]) {
+  const probed = (S.graph.probes || []).includes(a);
+  box.insertAdjacentHTML('beforeend', `<h3>Connection</h3><div class="conn">${esc(a)} → ${esc(b)}</div>` +
+    `<div class="doc">The signal of a wire can be watched in a scope left of the patch and listened to on its own.</div>`);
+  const bar = document.createElement('div');
+  bar.className = 'btnRow';
+  box.appendChild(bar);
+  button(bar, probed ? 'Hide signal' : 'Show signal', 'P, or Alt+click the wire', () => toggleProbe(a)).classList.toggle('on', probed);
+  button(bar, S.listen === a ? '🎧 Listening' : '🎧 Listen', 'L: play this wire instead of the outputs', () => toggleListen(a)).classList.toggle('on', S.listen === a);
+  button(bar, 'Delete', 'Del', deleteSelection);
 }
 
 function inspectNode(box, id) {
@@ -810,45 +1236,42 @@ function inspectNode(box, id) {
   h.textContent = titleOf(n);
   box.appendChild(h);
   box.insertAdjacentHTML('beforeend', `<div class="type">${esc(n.type)} · ${esc(d ? d.kind : 'unknown')}` +
-    `${rateOf(id) ? ` · <span class="rate ${rateOf(id)}">${rateOf(id)}</span>` : ''}</div>`);
+    `${rateOf(id) ? ` · <span class="rate ${rateOf(id)}">${rateOf(id)}</span>` : ''}${d && d.license ? ` · <b>${esc(d.license)}</b>` : ''}</div>`);
   if (d && d.doc) box.insertAdjacentHTML('beforeend', `<div class="doc">${esc(d.doc)}</div>`);
   if (n.doc) box.insertAdjacentHTML('beforeend', `<div class="doc">${esc(n.doc)}</div>`);
   const t = document.createElement('table');
   box.appendChild(t);
-  const idField = field('string', id, {}, (v) => renameNode(id, v));
-  row(t, 'id', idField);
+  row(t, 'id', field('string', id, {}, (v) => renameNode(id, v)));
   if (!d) return;
-  const props = Object.entries(d.props || {});
+  if (d.kind === 'code') {
+    sect(box, 'Code');
+    const ed = createCodeEditor({ title: 'double-click the node for a floating editor', value: propOf(n, 'code'), onApply: (text) => setCode(id, text) });
+    box.appendChild(ed.el);
+    box.insertAdjacentHTML('beforeend', `<div class="doc">Functions: ${Object.entries(FUNCS).map(([f, x]) => `<span class="fnName" title="${esc(x.doc)}">${f}</span>`).join(' ')} · constants sr, pi · <code>in x = 0.5</code> declares a default · Tab indents, Ctrl+/ comments, Ctrl+Enter applies.</div>`);
+  }
+  const props = Object.entries(d.props || {}).filter(([, p]) => p.type !== 'code');
   if (props.length) {
     sect(box, 'Properties');
     const pt = document.createElement('table');
     box.appendChild(pt);
     for (const [k, p] of props) {
       const cur = n.props && n.props[k] !== undefined ? n.props[k] : p.default;
-      const editor = field(p.type, cur, p, (v) => {
+      row(pt, k, field(p.type, cur, p, (v) => {
         snapshot();
         n.props = n.props || {};
         n.props[k] = v;
-        // Ports may have changed (Code nodes): drop wires to pins that are gone.
-        const inNames = new Set(ins(n).map((q) => q.name)), outNames = new Set(outs(n).map((q) => q.name));
-        S.graph.edges = S.graph.edges.filter(([a, b]) => {
-          const [na, pa] = splitEnd(a), [nb, pb] = splitEnd(b);
-          return (na !== id || outNames.has(pa)) && (nb !== id || inNames.has(pb));
-        });
+        if (k === 'default' && d.role === 'param') S.values[propOf(n, 'name')] = Number(v);
+        dropDanglingEdges(id);
         changed();
-      });
-      if (p.type === 'code') {
-        sect(box, 'Code  (Ctrl+Enter or leave the box to apply)');
-        box.appendChild(editor);
-        box.insertAdjacentHTML('beforeend', `<div class="doc">Functions: ${Object.entries(FUNCS).map(([f, d]) => `<span title="${esc(d.doc)}">${f}</span>`).join(' ')} · constants sr, pi · <code>in x = 0.5</code> declares a default</div>`);
-      } else row(pt, k, editor);
+      }));
     }
   }
-  if (d.inputs.length) {
+  const inputs = ins(n);
+  if (inputs.length) {
     sect(box, 'Inputs');
     const it = document.createElement('table');
     box.appendChild(it);
-    for (const p of d.inputs) {
+    for (const p of inputs) {
       const e = S.graph.edges.find(([, b]) => b === `${id}.${p.name}`);
       if (e) row(it, p.name, `<span class="conn">← ${esc(e[0])}</span>`);
       else {
@@ -862,20 +1285,28 @@ function inspectNode(box, id) {
       }
     }
   }
-  if (d.outputs.length) {
+  const outputs = outs(n);
+  if (outputs.length) {
     sect(box, 'Outputs');
-    box.insertAdjacentHTML('beforeend', `<div class="doc">${d.outputs.map((o) => `${esc(o.name)} <small>(${o.type || 'float'})</small>${o.doc ? ' - ' + esc(o.doc) : ''}`).join('<br>')}</div>`);
+    const ot = document.createElement('table');
+    box.appendChild(ot);
+    for (const o of outputs) {
+      const src = `${id}.${o.name}`;
+      const probed = (S.graph.probes || []).includes(src);
+      const cell = document.createElement('span');
+      cell.className = 'btnRow';
+      cell.insertAdjacentHTML('beforeend', `<small>${o.type || 'float'}</small> `);
+      button(cell, probed ? 'scope ✓' : 'scope', 'show this output in a scope (P)', () => toggleProbe(src)).classList.toggle('on', probed);
+      button(cell, '🎧', 'listen to this output (L)', () => toggleListen(src)).classList.toggle('on', S.listen === src);
+      row(ot, o.name, cell);
+    }
   }
   if (d.kind === 'subgraph') {
-    const b = document.createElement('button');
-    b.textContent = 'Open subgraph';
-    b.addEventListener('click', () => openGraph(d.subgraph.replace(/^graphs\//, ''), true));
-    const u = document.createElement('button');
-    u.textContent = 'Ungroup';
-    u.title = 'Replace this node by its contents (Ctrl+Shift+G)';
-    u.style.marginLeft = '6px';
-    u.addEventListener('click', ungroupSelection);
-    box.append(b, u);
+    const bar = document.createElement('div');
+    bar.className = 'btnRow';
+    box.appendChild(bar);
+    button(bar, 'Open subgraph', 'double-click the node', () => openGraph(d.subgraph.replace(/^graphs\//, ''), true));
+    button(bar, 'Ungroup', 'Replace this node by its contents (Ctrl+Shift+G)', ungroupSelection);
   }
 }
 
@@ -887,10 +1318,10 @@ function renameNode(id, nid) {
   snapshot();
   S.graph.nodes[nid] = S.graph.nodes[id];
   delete S.graph.nodes[id];
-  S.graph.edges = S.graph.edges.map(([a, b]) => {
-    const [na, pa] = splitEnd(a), [nb, pb] = splitEnd(b);
-    return [`${na === id ? nid : na}.${pa}`, `${nb === id ? nid : nb}.${pb}`];
-  });
+  const ren = (s) => { const [na, pa] = splitEnd(s); return `${na === id ? nid : na}.${pa}`; };
+  S.graph.edges = S.graph.edges.map(([a, b]) => [ren(a), ren(b)]);
+  if (S.graph.probes) S.graph.probes = S.graph.probes.map(ren);
+  if (S.listen) S.listen = ren(S.listen);
   S.sel = new Set([nid]);
   changed();
 }
@@ -925,6 +1356,11 @@ function inspectGraph(box) {
       : '<div class="doc">Licence: no GPL nodes used.</div>');
   }
   if (S.error) box.insertAdjacentHTML('beforeend', `<div class="doc" style="color:var(--err)">${esc(S.error)}</div>`);
+  box.insertAdjacentHTML('beforeend', `<div class="sect">Keys</div><div class="doc keys">
+    drag: box select · right-drag: pan · Alt: no snapping<br>
+    Alt+click a wire / P: scope · L: listen · F: frame<br>
+    Ctrl+G group · Ctrl+E codify · Ctrl+Shift+E expand<br>
+    Ctrl+D duplicate · arrows nudge · Ctrl+Z / Ctrl+Y</div>`);
 }
 
 // ------------------------------------------------------------------ compile
@@ -998,6 +1434,7 @@ function syncPreviewControls() {
     s.addEventListener('input', () => {
       S.values[p.name] = Number(s.value);
       val.textContent = fmtVal(S.values[p.name]);
+      renderNodes();
       liveRender();
     });
     const lab = document.createElement('span');
@@ -1047,14 +1484,18 @@ async function renderPreview() {
   rendering = true;
   $('previewStatus').textContent = 'rendering…';
   try {
-    const r = await api('/api/preview', { graph: S.graph, score: buildScore() });
+    const r = await api('/api/preview', { graph: S.graph, score: buildScore(), probes: activeProbes() });
     if (!r.ok) {
       $('previewStatus').textContent = 'failed';
       log(`${r.error}\n${r.log || ''}`, 'err');
       return;
     }
     $('previewStatus').textContent = `build ${r.buildMs} ms · render ${r.renderMs} ms`;
-    playWav(r.wav);
+    S.render = { ...decodeWav(r.wav), probes: r.info.probes || [], outChannels: r.info.outChannels ?? r.info.audioOut };
+    S.probeData = {};
+    for (const p of S.render.probes) S.probeData[p.source] = summarize(S.render.data, S.render.channels, p.channel);
+    restartAudio();
+    renderScopes();
   } finally {
     rendering = false;
     if (renderAgain) { renderAgain = false; renderPreview(); }
@@ -1062,19 +1503,40 @@ async function renderPreview() {
 }
 
 // render_main.cpp writes 32-bit float WAV, graph level in volts: 5 V = 0 dBFS.
-function playWav(b64) {
+function decodeWav(b64) {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const dv = new DataView(bytes.buffer);
   const channels = dv.getUint16(22, true), sr = dv.getUint32(24, true), len = dv.getUint32(40, true) / 4;
-  const data = new Float32Array(bytes.buffer, 44, len);
-  const A = S.audio;
-  const frames = len / channels;
-  const buf = A.ctx.createBuffer(2, frames, sr);
+  return { data: new Float32Array(bytes.buffer, 44, len), channels, sr };
+}
+
+// Patch outputs (or the listened wire) as a stereo buffer. Listening adds a
+// gentle limiter: a wire inside a patch can be far louder than an output.
+function toAudioBuffer(dec, info) {
+  const frames = dec.data.length / dec.channels;
+  const buf = S.audio.ctx.createBuffer(2, frames, dec.sr);
+  const probe = S.listen && (info.probes || []).find((p) => p.source === S.listen);
+  const outCh = Math.max(1, info.outChannels ?? info.audioOut ?? 1);
   for (let c = 0; c < 2; ++c) {
     const ch = buf.getChannelData(c);
-    const src = Math.min(c, channels - 1);
-    for (let i = 0; i < frames; ++i) ch[i] = data[i * channels + src] * 0.2;
+    const src = probe ? probe.channel : Math.min(c, outCh - 1);
+    for (let i = 0; i < frames; ++i) {
+      const v = dec.data[i * dec.channels + src] * 0.2;
+      ch[i] = probe ? Math.tanh(v) : v;
+    }
   }
+  return buf;
+}
+
+function ensureAudio() {
+  if (!S.audio) S.audio = { ctx: new AudioContext(), src: null, playing: false };
+  S.audio.ctx.resume();
+}
+
+function restartAudio() {
+  const A = S.audio;
+  if (!A || !A.playing || !S.render) return;
+  const buf = toAudioBuffer(S.render, S.render);
   drawScope(buf);
   let offset = 0;
   if (A.src) {
@@ -1090,6 +1552,20 @@ function playWav(b64) {
   A.dur = buf.duration;
   A.t0 = A.ctx.currentTime - (offset % buf.duration);
 }
+
+// The playheads in the probe scopes follow the looping preview.
+function animatePlayheads() {
+  const A = S.audio;
+  if (A && A.playing && A.dur) {
+    const u = ((A.ctx.currentTime - A.t0) % A.dur) / A.dur;
+    for (const ph of $('scopes').querySelectorAll('[data-playhead]')) {
+      ph.setAttribute('x1', u * SCOPE_W);
+      ph.setAttribute('x2', u * SCOPE_W);
+    }
+  }
+  requestAnimationFrame(animatePlayheads);
+}
+requestAnimationFrame(animatePlayheads);
 
 function drawScope(buf) {
   const c = $('scope');
@@ -1114,7 +1590,7 @@ function drawScope(buf) {
 }
 
 $('btnPlay').addEventListener('click', () => {
-  if (!S.audio) S.audio = { ctx: new AudioContext(), src: null, playing: false };
+  ensureAudio();
   const A = S.audio;
   if (A.playing) {
     A.playing = false;
@@ -1124,11 +1600,11 @@ $('btnPlay').addEventListener('click', () => {
     $('btnPlay').classList.remove('on');
   } else {
     A.playing = true;
-    A.ctx.resume();
     $('btnPlay').textContent = 'Stop';
     $('btnPlay').classList.add('on');
     renderPreview();
   }
+  renderScopes();
 });
 $('bpm').addEventListener('change', liveRender);
 
@@ -1161,13 +1637,23 @@ async function openGraph(rel, push) {
   loadGraph(g, rel);
 }
 
+function resetGraphState() {
+  closeCodeEditor();
+  S.sel.clear();
+  S.selEdge = -1;
+  S.selFrame = null;
+  S.hover = null;
+  S.listen = null;
+  S.render = null;
+  S.probeData = {};
+}
+
 function loadGraph(g, rel) {
   g.nodes = g.nodes || {};
   g.edges = g.edges || [];
   S.graph = g;
   S.path = rel;
-  S.sel.clear();
-  S.selEdge = -1;
+  resetGraphState();
   S.undo = [];
   S.redo = [];
   S.dirty = false;
@@ -1175,9 +1661,14 @@ function loadGraph(g, rel) {
   arrange(true);
   fitView();
   $('btnUp').hidden = !S.stack.length;
-  $('crumbs').textContent = S.stack.map((s) => (s.path || 'unsaved').split('/').pop()).concat([(rel || 'unsaved').split('/').pop()]).join(' › ');
+  updateCrumbs();
   refreshGraphList();
   changed();
+}
+
+function updateCrumbs() {
+  $('crumbs').textContent = S.stack.map((s) => (s.path || 'unsaved').split('/').pop())
+    .concat([(S.path || 'unsaved').split('/').pop()]).join(' › ');
 }
 
 async function save(as) {
@@ -1210,7 +1701,7 @@ $('btnNew').addEventListener('click', () => {
   loadGraph({
     format: 'fd-graph/1', name: 'untitled', label: 'Untitled', doc: '',
     nodes: {
-      trig: { type: 'io.trigger', props: { name: 'Trig' }, pos: [40, 40] },
+      trig: { type: 'io.button', props: { name: 'Hit' }, pos: [40, 40] },
       out: { type: 'io.audio_out', props: { channel: 0 }, pos: [40, 300] },
     },
     edges: [],
@@ -1224,13 +1715,20 @@ $('btnUp').addEventListener('click', async () => {
   S.path = prev.path;
   S.view = prev.view;
   S.dirty = prev.dirty;
-  S.sel.clear();
+  resetGraphState();
   $('btnUp').hidden = !S.stack.length;
-  $('crumbs').textContent = S.stack.map((s) => (s.path || 'unsaved').split('/').pop()).concat([(S.path || 'unsaved').split('/').pop()]).join(' › ');
+  updateCrumbs();
   refreshGraphList();
   changed();
 });
 $('btnLayout').addEventListener('click', () => { snapshot(); arrange(false); fitView(); changed({ recompile: false }); });
+$('btnGroup').addEventListener('click', groupSelection);
+$('btnUngroup').addEventListener('click', ungroupSelection);
+$('btnCodify').addEventListener('click', codifySelection);
+$('btnExpand').addEventListener('click', expandSelection);
+for (const b of document.querySelectorAll('#alignBar [data-align]')) {
+  b.addEventListener('click', () => (b.dataset.align === 'frame' ? frameSelection() : align(b.dataset.align)));
+}
 
 // ------------------------------------------------------------------ targets
 
@@ -1271,8 +1769,6 @@ window.addEventListener('beforeunload', (ev) => {
   await openGraph(start, false);
 })();
 
-$('btnGroup').addEventListener('click', groupSelection);
-$('btnUngroup').addEventListener('click', ungroupSelection);
-$('btnCodify').addEventListener('click', codifySelection);
-$('btnExpand').addEventListener('click', expandSelection);
-
+// Scripting / debugging handle (also used by tools/ui_shot.mjs).
+window.fd = { S, render, inspect, toggleProbe, toggleListen, openCodeEditor, frameSelection, align, renderPreview, setWidgetValue,
+  hover: (id) => { S.hover = id; render(); }, select: (ids) => { S.sel = new Set(ids); render(); inspect(); } };

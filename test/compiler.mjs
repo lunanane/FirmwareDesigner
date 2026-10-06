@@ -4,7 +4,7 @@
 
 import { ROOT } from '../tools/fdc/project.mjs';
 import { loadLibrary } from '../tools/fdc/library.mjs';
-import { compile } from '../tools/fdc/compiler.mjs';
+import { compile, compileForEditor } from '../tools/fdc/compiler.mjs';
 import { codifyNodes, makePortOf } from '../tools/fdc/shared/graph_ops.mjs';
 import { parseProgram } from '../tools/fdc/shared/expr_lang.mjs';
 
@@ -138,6 +138,23 @@ const loopOf = (src) => src.slice(src.indexOf('for (int i = 0; i < n; ++i)'));
   check('GPL node inside a subgraph is reported', JSON.stringify(lic) === '{"GPL-3.0-only":["test.gpl_gain"]}', JSON.stringify(lic));
   const clean = compile(graph({ n: { type: 'noise.white' }, o: { type: 'io.audio_out' } }, [['n.out', 'o.in']]), lib).info.licenses;
   check('graphs without GPL nodes report no licence', JSON.stringify(clean) === '{}', JSON.stringify(clean));
+}
+
+// Editor preview: auditioning a library graph keeps its node ids; probes
+// become extra channels after the patch outputs, unknown sources are skipped.
+{
+  const sub = lib.nodes.get('plaits.hi_hat').graph;
+  const r = compileForEditor(sub, lib, { probes: ['metal.out', 'vca.out', 'nope.out'] });
+  check('audition keeps node ids (rates per on-screen id)', r.info.audition && r.info.nodeRates.metal === 'audio' && !r.info.nodeRates.fdprobe0,
+    JSON.stringify(r.info.nodeRates));
+  check('probes map to channels after the outputs', JSON.stringify(r.info.probes) ===
+    JSON.stringify([{ source: 'metal.out', channel: 1 }, { source: 'vca.out', channel: 2 }]) && r.info.outChannels === 1,
+    JSON.stringify(r.info.probes));
+  const w = compile(graph({ k: { type: 'io.knob', props: { name: 'K' } }, t: { type: 'io.toggle', props: { name: 'T' } },
+    b: { type: 'io.button', props: { name: 'B' } }, m: { type: 'math.mul' }, o: { type: 'io.audio_out' } },
+  [['k.value', 'm.a'], ['t.value', 'm.b'], ['m.out', 'o.in']]), lib).info;
+  check('control widgets compile to params / triggers', w.params.map((p) => p.widget).join() === 'knob,toggle' &&
+    w.triggers.map((t) => t.widget).join() === 'button', JSON.stringify([w.params, w.triggers]));
 }
 
 console.log(fails ? `${fails} failed` : 'all passed');
