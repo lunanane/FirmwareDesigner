@@ -8,6 +8,7 @@
 #include "fd/fd.h"
 #include "plaits/dsp/drums/analog_bass_drum.h"
 #include "plaits/dsp/drums/analog_snare_drum.h"
+#include "plaits/dsp/drums/hi_hat.h"
 
 /*@fd-node
 {
@@ -70,8 +71,46 @@
 }
 @*/
 
+/*@fd-node
+{
+  "type": "plaits.hi_hat_native",
+  "label": "808 Hi-Hat (native)",
+  "category": "Plaits",
+  "doc": "plaits::HiHat<SquareNoise, SwingVCA, true, false> (the Plaits hi-hat engine's 808 voice) as one block. f0 normalised; tone, decay, noisiness 0..1.",
+  "cpp": "fd::nodes::HiHatNative",
+  "globals": ["float plaits::kSampleRate = 48000.0f;", "uint32_t stmlib::Random::rng_state_ = 1;"],
+  "onInit": ["plaits::kSampleRate = ctx_.sampleRate;"],
+  "sources": ["third_party/mi_drums/stmlib/dsp/units.cc"],
+  "inputs": [
+    {"name": "trig", "type": "trig", "default": false},
+    {"name": "accent", "type": "float", "default": 0.8, "min": 0, "max": 1},
+    {"name": "f0", "type": "float", "default": 0.0086, "min": 0, "max": 0.1},
+    {"name": "tone", "type": "float", "default": 0.5, "min": 0, "max": 1},
+    {"name": "decay", "type": "float", "default": 0.5, "min": 0, "max": 1},
+    {"name": "noisiness", "type": "float", "default": 0.2, "min": 0, "max": 1}
+  ],
+  "outputs": [
+    {"name": "out", "type": "float"}
+  ],
+  "methods": [
+    {"name": "render", "rate": "block",
+     "in": ["trig", "accent", "f0", "tone", "decay", "noisiness"], "out": ["out"]}
+  ]
+}
+@*/
+
 namespace fd {
 namespace nodes {
+
+struct HiHatNative {
+  plaits::HiHat<plaits::SquareNoise, plaits::SwingVCA, true, false> hh;
+  float temp1[FD_MAX_BLOCK], temp2[FD_MAX_BLOCK];
+  void init(const Context&) { hh.Init(); }
+  void render(bool trig, float accent, float f0, float tone, float decay,
+              float noisiness, float* out, int n) {
+    hh.Render(trig, accent, f0, tone, decay, noisiness, temp1, temp2, out, n);
+  }
+};
 
 struct AnalogBassDrumNative {
   plaits::AnalogBassDrum bd;

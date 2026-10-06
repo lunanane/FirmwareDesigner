@@ -2,52 +2,382 @@
   "format": "fd-graph/1",
   "name": "plaits_drums",
   "label": "FD Plaits Drums",
-  "doc": "Plaits analog kick + snare, both built from the granular subgraphs in graphs/lib/plaits. Out 1 = kick, out 2 = snare.",
+  "doc": "Plaits analog kick, snare and 808 hi-hat, each an editable graph of drum blocks (graphs/lib/plaits). Out 1 = kick, out 2 = snare, out 3 = hat.",
   "targets": {
-    "distingnt": {"guid": "FdPd", "tags": "instrument"},
-    "arplus": {"bind": {
-      "Kick": "gate:0", "Snare": "gate:1",
-      "Kick Pitch": "pot:0", "Kick Decay": "pot:2", "Kick Tone": "pot:1", "Kick Punch": "pot:3",
-      "Snare Pitch": "pot:4", "Snare Decay": "pot:6", "Snare Tone": "pot:5", "Snappy": "pot:7"
-    }}
+    "distingnt": {
+      "guid": "FdPd",
+      "tags": "instrument"
+    },
+    "arplus": {
+      "bind": {
+        "Kick": "gate:0",
+        "Snare": "gate:1",
+        "Kick Pitch": "pot:0",
+        "Kick Decay": "pot:2",
+        "Kick Tone": "pot:1",
+        "Kick Punch": "pot:3",
+        "Snare Pitch": "pot:4",
+        "Snare Decay": "pot:6",
+        "Snare Tone": "pot:5",
+        "Snappy": "pot:7",
+        "Hat": "cv:0",
+        "Hat Tone": "pot:8",
+        "Hat Decay": "pot:9",
+        "Hat Pitch": "cv:1"
+      }
+    }
   },
   "nodes": {
-    "kick_in":   {"type": "io.trigger", "props": {"name": "Kick"}, "pos": [40, 40]},
-    "snare_in":  {"type": "io.trigger", "props": {"name": "Snare"}, "pos": [900, 40]},
-
-    "kick_hz":   {"type": "io.param", "props": {"name": "Kick Pitch", "min": 30, "max": 120, "default": 50, "unit": "hz", "decimals": 1}, "pos": [200, 40]},
-    "kick_tone": {"type": "io.param", "props": {"name": "Kick Tone", "min": 0, "max": 1, "default": 0.5}, "pos": [360, 40]},
-    "kick_decay":{"type": "io.param", "props": {"name": "Kick Decay", "min": 0, "max": 1, "default": 0.5}, "pos": [520, 40]},
-    "kick_punch":{"type": "io.param", "props": {"name": "Kick Punch", "min": 0, "max": 1, "default": 0.6}, "pos": [680, 40]},
-    "kick_f0":   {"type": "math.hz_to_f0", "pos": [200, 140]},
-    "kick":      {"type": "plaits.analog_bass_drum", "values": {"self_fm": 0.3}, "pos": [200, 260]},
-    "out_kick":  {"type": "io.audio_out", "props": {"channel": 0}, "pos": [200, 400]},
-
-    "snare_hz":   {"type": "io.param", "props": {"name": "Snare Pitch", "min": 100, "max": 400, "default": 200, "unit": "hz", "decimals": 1}, "pos": [1060, 40]},
-    "snare_tone": {"type": "io.param", "props": {"name": "Snare Tone", "min": 0, "max": 1, "default": 0.5}, "pos": [1220, 40]},
-    "snare_decay":{"type": "io.param", "props": {"name": "Snare Decay", "min": 0, "max": 1, "default": 0.5}, "pos": [1380, 40]},
-    "snappy":     {"type": "io.param", "props": {"name": "Snappy", "min": 0, "max": 1, "default": 0.5}, "pos": [1540, 40]},
-    "snare_f0":   {"type": "math.hz_to_f0", "pos": [1060, 140]},
-    "snare":      {"type": "plaits.analog_snare_drum", "pos": [1060, 260]},
-    "out_snare":  {"type": "io.audio_out", "props": {"channel": 1}, "pos": [1060, 400]}
+    "kick_in": {
+      "type": "io.trigger",
+      "props": {
+        "name": "Kick"
+      },
+      "pos": [
+        40,
+        40
+      ]
+    },
+    "snare_in": {
+      "type": "io.trigger",
+      "props": {
+        "name": "Snare"
+      },
+      "pos": [
+        900,
+        40
+      ]
+    },
+    "kick_hz": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Pitch",
+        "min": 30,
+        "max": 120,
+        "default": 50,
+        "unit": "hz",
+        "decimals": 1
+      },
+      "pos": [
+        200,
+        40
+      ]
+    },
+    "kick_tone": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Tone",
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      },
+      "pos": [
+        360,
+        40
+      ]
+    },
+    "kick_decay": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Decay",
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      },
+      "pos": [
+        520,
+        40
+      ]
+    },
+    "kick_punch": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Punch",
+        "min": 0,
+        "max": 1,
+        "default": 0.6
+      },
+      "pos": [
+        680,
+        40
+      ]
+    },
+    "kick_f0": {
+      "type": "math.hz_to_f0",
+      "pos": [
+        200,
+        140
+      ]
+    },
+    "kick": {
+      "type": "plaits.analog_bass_drum",
+      "values": {
+        "self_fm": 0.3
+      },
+      "pos": [
+        200,
+        260
+      ]
+    },
+    "out_kick": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 0
+      },
+      "pos": [
+        200,
+        400
+      ]
+    },
+    "snare_hz": {
+      "type": "io.param",
+      "props": {
+        "name": "Snare Pitch",
+        "min": 100,
+        "max": 400,
+        "default": 200,
+        "unit": "hz",
+        "decimals": 1
+      },
+      "pos": [
+        1060,
+        40
+      ]
+    },
+    "snare_tone": {
+      "type": "io.param",
+      "props": {
+        "name": "Snare Tone",
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      },
+      "pos": [
+        1220,
+        40
+      ]
+    },
+    "snare_decay": {
+      "type": "io.param",
+      "props": {
+        "name": "Snare Decay",
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      },
+      "pos": [
+        1380,
+        40
+      ]
+    },
+    "snappy": {
+      "type": "io.param",
+      "props": {
+        "name": "Snappy",
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      },
+      "pos": [
+        1540,
+        40
+      ]
+    },
+    "snare_f0": {
+      "type": "math.hz_to_f0",
+      "pos": [
+        1060,
+        140
+      ]
+    },
+    "snare": {
+      "type": "plaits.analog_snare_drum",
+      "pos": [
+        1060,
+        260
+      ]
+    },
+    "out_snare": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 1
+      },
+      "pos": [
+        1060,
+        400
+      ]
+    },
+    "hat_in": {
+      "type": "io.trigger",
+      "props": {
+        "name": "Hat"
+      },
+      "pos": [
+        1760,
+        40
+      ]
+    },
+    "hat_hz": {
+      "type": "io.param",
+      "props": {
+        "name": "Hat Pitch",
+        "min": 200,
+        "max": 1200,
+        "default": 414,
+        "unit": "hz",
+        "decimals": 0
+      },
+      "pos": [
+        1920,
+        40
+      ]
+    },
+    "hat_tone": {
+      "type": "io.param",
+      "props": {
+        "name": "Hat Tone",
+        "min": 0,
+        "max": 1,
+        "default": 0.6
+      },
+      "pos": [
+        2080,
+        40
+      ]
+    },
+    "hat_decay": {
+      "type": "io.param",
+      "props": {
+        "name": "Hat Decay",
+        "min": 0,
+        "max": 1,
+        "default": 0.3
+      },
+      "pos": [
+        2240,
+        40
+      ]
+    },
+    "hat_f0": {
+      "type": "math.hz_to_f0",
+      "pos": [
+        1920,
+        140
+      ]
+    },
+    "hat": {
+      "type": "plaits.hi_hat",
+      "values": {
+        "noisiness": 0.25
+      },
+      "pos": [
+        1920,
+        260
+      ]
+    },
+    "out_hat": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 2
+      },
+      "pos": [
+        1920,
+        400
+      ]
+    }
   },
   "edges": [
-    ["kick_in.trig", "kick.trig"],
-    ["kick_in.velocity", "kick.accent"],
-    ["kick_hz.value", "kick_f0.hz"],
-    ["kick_f0.out", "kick.f0"],
-    ["kick_tone.value", "kick.tone"],
-    ["kick_decay.value", "kick.decay"],
-    ["kick_punch.value", "kick.attack_fm"],
-    ["kick.out", "out_kick.in"],
-
-    ["snare_in.trig", "snare.trig"],
-    ["snare_in.velocity", "snare.accent"],
-    ["snare_hz.value", "snare_f0.hz"],
-    ["snare_f0.out", "snare.f0"],
-    ["snare_tone.value", "snare.tone"],
-    ["snare_decay.value", "snare.decay"],
-    ["snappy.value", "snare.snappy"],
-    ["snare.out", "out_snare.in"]
+    [
+      "kick_in.trig",
+      "kick.trig"
+    ],
+    [
+      "kick_in.velocity",
+      "kick.accent"
+    ],
+    [
+      "kick_hz.value",
+      "kick_f0.hz"
+    ],
+    [
+      "kick_f0.out",
+      "kick.f0"
+    ],
+    [
+      "kick_tone.value",
+      "kick.tone"
+    ],
+    [
+      "kick_decay.value",
+      "kick.decay"
+    ],
+    [
+      "kick_punch.value",
+      "kick.attack_fm"
+    ],
+    [
+      "kick.out",
+      "out_kick.in"
+    ],
+    [
+      "snare_in.trig",
+      "snare.trig"
+    ],
+    [
+      "snare_in.velocity",
+      "snare.accent"
+    ],
+    [
+      "snare_hz.value",
+      "snare_f0.hz"
+    ],
+    [
+      "snare_f0.out",
+      "snare.f0"
+    ],
+    [
+      "snare_tone.value",
+      "snare.tone"
+    ],
+    [
+      "snare_decay.value",
+      "snare.decay"
+    ],
+    [
+      "snappy.value",
+      "snare.snappy"
+    ],
+    [
+      "snare.out",
+      "out_snare.in"
+    ],
+    [
+      "hat_in.trig",
+      "hat.trig"
+    ],
+    [
+      "hat_in.velocity",
+      "hat.accent"
+    ],
+    [
+      "hat_hz.value",
+      "hat_f0.hz"
+    ],
+    [
+      "hat_f0.out",
+      "hat.f0"
+    ],
+    [
+      "hat_tone.value",
+      "hat.tone"
+    ],
+    [
+      "hat_decay.value",
+      "hat.decay"
+    ],
+    [
+      "hat.out",
+      "out_hat.in"
+    ]
   ]
 }

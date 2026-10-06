@@ -1,0 +1,57 @@
+{
+  "format": "fd-graph/1",
+  "name": "hi_hat",
+  "doc": "Mutable Instruments Plaits 808 hi-hat (HiHat<SquareNoise, SwingVCA>): six square oscillators -> resonant band-pass -> Grain Blend -> swing VCA with an exponential envelope -> high-pass. The tuning maths is a Code node. Bit-identical to the original - see test/equivalence.",
+  "export": {
+    "type": "plaits.hi_hat",
+    "label": "808 Hi-Hat",
+    "category": "Plaits",
+    "doc": "Plaits 808 hi-hat as an editable graph (open it). f0 = Hz / sample rate (nominal 414 Hz); tone = colour, decay, noisiness = clocked-noise grit."
+  },
+  "nodes": {
+    "trig":      {"type": "graph.inlet", "props": {"name": "trig", "type": "trig", "order": 0}, "pos": [40, 30]},
+    "accent":    {"type": "graph.inlet", "props": {"name": "accent", "default": 0.8, "order": 1}, "pos": [190, 30]},
+    "f0":        {"type": "graph.inlet", "props": {"name": "f0", "default": 0.0086, "max": 0.1, "order": 2}, "pos": [340, 30]},
+    "tone":      {"type": "graph.inlet", "props": {"name": "tone", "default": 0.5, "order": 3}, "pos": [490, 30]},
+    "decay":     {"type": "graph.inlet", "props": {"name": "decay", "default": 0.5, "order": 4}, "pos": [640, 30]},
+    "noisiness": {"type": "graph.inlet", "props": {"name": "noisiness", "default": 0.2, "order": 5}, "pos": [790, 30]},
+
+    "tuning": {"type": "core.code", "pos": [190, 130], "props": {"code": "# filter cutoff tracks tone (150 Hz .. 16 kHz)\nout cutoff = clamp(150 / sr * st2r(tone * 72), 0, 16000 / sr)\nout bp_q = 3 + 3 * tone\n# clocked-noise grit\nn2 = noisiness * noisiness\nout grit = n2\nout grit_rate = clamp(f0 * (16 + 16 * (1 - n2)), 0, 0.5)\n# VCA envelope\nout env_coef = 1 - 0.003 * st2r(-decay * 84)\nout env_start = (1.5 + 0.5 * (1 - decay)) * (0.3 + 0.7 * accent)"}},
+
+    "f0x2":     {"type": "math.mul", "values": {"a": 2}, "pos": [40, 130]},
+    "metal":    {"type": "osc.square_bank6", "doc": "6 Schmitt-trigger oscillators", "pos": [40, 340]},
+    "color":    {"type": "filter.svf", "props": {"approx": "ACCURATE"}, "doc": "noise coloration band-pass", "pos": [40, 450]},
+    "grit":     {"type": "drum.grain_blend", "pos": [40, 560]},
+    "env":      {"type": "env.exp_decay", "pos": [400, 560]},
+    "vca":      {"type": "plaits.swing_vca", "pos": [40, 670]},
+    "hpf":      {"type": "filter.svf", "props": {"approx": "ACCURATE"}, "values": {"q": 0.5}, "pos": [40, 780]},
+    "out":      {"type": "graph.outlet", "props": {"name": "out"}, "pos": [40, 890]}
+  },
+  "edges": [
+    ["tone.out", "tuning.tone"],
+    ["noisiness.out", "tuning.noisiness"],
+    ["f0.out", "tuning.f0"],
+    ["decay.out", "tuning.decay"],
+    ["accent.out", "tuning.accent"],
+
+    ["f0.out", "f0x2.b"],
+    ["f0x2.out", "metal.f0"],
+    ["metal.out", "color.in"],
+    ["tuning.cutoff", "color.f"],
+    ["tuning.bp_q", "color.q"],
+
+    ["color.bp", "grit.in"],
+    ["tuning.grit_rate", "grit.rate"],
+    ["tuning.grit", "grit.amount"],
+
+    ["trig.out", "env.trig"],
+    ["tuning.env_start", "env.start"],
+    ["tuning.env_coef", "env.coef"],
+
+    ["grit.out", "vca.in"],
+    ["env.out", "vca.gain"],
+    ["vca.out", "hpf.in"],
+    ["tuning.cutoff", "hpf.f"],
+    ["hpf.hp", "out.value"]
+  ]
+}

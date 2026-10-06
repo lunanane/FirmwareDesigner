@@ -29,8 +29,41 @@
 }
 @*/
 
+/*@fd-node
+{
+  "type": "noise.clocked",
+  "label": "Clocked Noise",
+  "category": "Source",
+  "doc": "Sample-and-hold noise: a new random value in [-0.5, 0.5) each time the clock (rate f, cycles per sample) wraps. Low f = stepped random, high f = grainy noise.",
+  "cpp": "fd::nodes::ClockedNoise",
+  "globals": ["uint32_t stmlib::Random::rng_state_ = 1;"],
+  "inputs": [
+    {"name": "f", "type": "float", "default": 0.1, "min": 0, "max": 1}
+  ],
+  "outputs": [
+    {"name": "out", "type": "float"}
+  ],
+  "methods": [
+    {"name": "tick", "rate": "audio", "in": ["f"], "out": ["out"]}
+  ]
+}
+@*/
+
 namespace fd {
 namespace nodes {
+
+struct ClockedNoise {
+  float clock, sample;
+  void init(const Context&) { clock = sample = 0.0f; }
+  FD_INLINE void tick(float f, float& out) {
+    clock += f;
+    if (clock >= 1.0f) {
+      clock -= 1.0f;
+      sample = stmlib::Random::GetFloat() - 0.5f;
+    }
+    out = sample;
+  }
+};
 
 struct WhiteNoise {
   void init(const Context&) {}

@@ -16,6 +16,11 @@ export const DRUMS = {
     granular: 'plaits.analog_snare_drum',
     params: { f0: [0.002, 0.012], tone: [0, 1], decay: [0, 1], snappy: [0, 1] },
   },
+  hh: {
+    native: 'plaits.hi_hat_native',
+    granular: 'plaits.hi_hat',
+    params: { f0: [0.003, 0.03], tone: [0, 1], decay: [0, 1], noisiness: [0, 1] },
+  },
 };
 
 export function drumGraph(name, type, params) {

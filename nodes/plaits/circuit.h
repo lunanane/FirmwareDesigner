@@ -99,8 +99,31 @@
 }
 @*/
 
+/*@fd-node
+{
+  "type": "plaits.swing_vca",
+  "label": "Swing VCA",
+  "category": "Plaits",
+  "doc": "The 808 hi-hat VCA: asymmetric (positive half x4, negative x0.1) soft saturation, a small offset, times gain. Gives the hat its bite.",
+  "include": "plaits/circuit.h",
+  "inputs": [
+    {"name": "in", "type": "float", "default": 0},
+    {"name": "gain", "type": "float", "default": 1}
+  ],
+  "outputs": [
+    {"name": "out", "type": "float", "expr": "fd::nodes::SwingVca({in}, {gain})"}
+  ]
+}
+@*/
+
 namespace fd {
 namespace nodes {
+
+FD_INLINE float SwingVca(float s, float gain) {
+  s *= s > 0.0f ? 4.0f : 0.1f;
+  s = s / (1.0f + fabsf(s));
+  return (s + 0.1f) * gain;
+}
 
 FD_INLINE float Diode(float x) {
   if (x >= 0.0f) {

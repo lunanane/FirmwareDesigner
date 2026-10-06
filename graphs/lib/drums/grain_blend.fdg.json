@@ -1,0 +1,26 @@
+{
+  "format": "fd-graph/1",
+  "name": "grain_blend",
+  "doc": "Crossfades a signal towards clocked sample-and-hold noise: in + amount * (noise - in). With a low clock it adds stepped grit, with a high one it becomes noise. Plaits uses it to roughen the 808 hi-hat.",
+  "export": {
+    "type": "drum.grain_blend",
+    "label": "Grain Blend",
+    "category": "Drum Blocks",
+    "doc": "in + amount * (S&H noise - in); the noise is re-sampled `rate` times per sample (cycles/sample)."
+  },
+  "nodes": {
+    "in":     {"type": "graph.inlet", "props": {"name": "in", "order": 0}},
+    "rate":   {"type": "graph.inlet", "props": {"name": "rate", "default": 0.2, "max": 0.5, "order": 1}},
+    "amount": {"type": "graph.inlet", "props": {"name": "amount", "default": 0.1, "order": 2}},
+    "grain":  {"type": "noise.clocked"},
+    "blend":  {"type": "math.crossfade"},
+    "out":    {"type": "graph.outlet", "props": {"name": "out"}}
+  },
+  "edges": [
+    ["rate.out", "grain.f"],
+    ["in.out", "blend.a"],
+    ["grain.out", "blend.b"],
+    ["amount.out", "blend.t"],
+    ["blend.out", "out.value"]
+  ]
+}
