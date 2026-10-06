@@ -6,6 +6,9 @@
 // undo, re-renders the SVG and (debounced) recompiles; the compiler's per-node
 // rates colour the nodes and wires.
 
+import { groupNodes, ungroupNode, codifyNodes, expandCode, makePortOf, portsOfNode } from '/shared/graph_ops.mjs';
+import { FUNCS } from '/shared/expr_lang.mjs';
+
 const $ = (id) => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
 
@@ -54,15 +57,33 @@ function setStatus(text, cls) {
 // ------------------------------------------------------------------ graph helpers
 
 const defOf = (n) => S.lib.get(n.type);
-const ins = (n) => (defOf(n) ? defOf(n).inputs : []);
-const outs = (n) => (defOf(n) ? defOf(n).outputs : []);
+// Ports come from the definition, except for Code nodes (parsed from their
+// code, cached by text) and inlets/outlets.
+const portCache = new Map();
+function portsOf(n) {
+  const d = defOf(n);
+  if (!d || d.kind !== 'code') return portsOfNode(n, d);
+  const code = n.props && n.props.code !== undefined ? n.props.code : d.props.code.default;
+  if (!portCache.has(code)) portCache.set(code, portsOfNode(n, d));
+  return portCache.get(code);
+}
+const ins = (n) => portsOf(n).inputs;
+const outs = (n) => portsOf(n).outputs;
 const splitEnd = (s) => { const k = s.lastIndexOf('.'); return [s.slice(0, k), s.slice(k + 1)]; };
+const isCode = (n) => defOf(n)?.kind === 'code';
+const codeLines = (n) => String(n.props?.code ?? defOf(n).props.code.default).split('\n');
+const CODE_LINE_H = 13;
 
 function nodeWidth(n) {
   const d = defOf(n);
   const pins = Math.max(ins(n).length, outs(n).length);
   const label = (titleOf(n).length * 6.6) + 24;
-  return Math.max(NODE_MIN_W, pins * PIN_GAP, label, d && d.kind === 'io' ? 120 : 0);
+  const code = isCode(n) ? Math.min(1100, Math.max(...codeLines(n).map((l) => l.length)) * 6.6 + 28) : 0;
+  return Math.max(NODE_MIN_W, pins * PIN_GAP, label, code, d && d.kind === 'io' ? 120 : 0);
+}
+
+function nodeH(n) {
+  return isCode(n) ? 44 + codeLines(n).length * CODE_LINE_H : NODE_H;
 }
 
 function titleOf(n) {
@@ -82,7 +103,7 @@ function pinPos(n, port, dir) {
   const w = nodeWidth(n);
   const gap = w / Math.max(1, list.length);
   const x = n.pos[0] + gap * (i + 0.5);
-  return [x, dir === 'in' ? n.pos[1] : n.pos[1] + NODE_H];
+  return [x, dir === 'in' ? n.pos[1] : n.pos[1] + nodeH(n)];
 }
 
 function uniqueId(base) {
@@ -163,14 +184,16 @@ function arrange(onlyMissing) {
       l.sort((a, b) => key(a) - key(b));
     }
   }
-  layers.forEach((list, d) => {
+  let y = 30;
+  layers.forEach((list) => {
     let x = 40;
     for (const id of list) {
       const n = S.graph.nodes[id];
       if (onlyMissing && n.pos) continue;
-      n.pos = [x, 30 + d * 95];
+      n.pos = [x, y];
       x += nodeWidth(n) + 30;
     }
+    y += Math.max(NODE_H, ...list.map((id) => nodeH(S.graph.nodes[id]))) + 45;
   });
 }
 
@@ -178,7 +201,7 @@ function fitView() {
   const ns = Object.values(S.graph.nodes);
   if (!ns.length) return;
   const x0 = Math.min(...ns.map((n) => n.pos[0])), y0 = Math.min(...ns.map((n) => n.pos[1]));
-  const x1 = Math.max(...ns.map((n) => n.pos[0] + nodeWidth(n))), y1 = Math.max(...ns.map((n) => n.pos[1] + NODE_H));
+  const x1 = Math.max(...ns.map((n) => n.pos[0] + nodeWidth(n))), y1 = Math.max(...ns.map((n) => n.pos[1] + nodeH(n)));
   const r = svg.getBoundingClientRect();
   // Fit, but stay readable: deep graphs start at the top and scroll down.
   const k = Math.min(1.2, Math.max(0.55, Math.min((r.width - 60) / (x1 - x0), (r.height - 70) / (y1 - y0))));
@@ -235,17 +258,30 @@ function render() {
     const cls = ['node', S.sel.has(id) ? 'sel' : '', r ? 'r-' + r : '', d && d.kind === 'subgraph' ? 'subgraph' : '',
       S.info && !r && d && d.kind !== 'io' ? 'dead' : '', errNode && errNode[1] === id ? 'err' : ''].join(' ');
     const grp = el('g', { class: cls, 'data-node': id, transform: `translate(${n.pos[0]},${n.pos[1]})` }, N);
-    el('rect', { class: 'body', width: w, height: NODE_H, rx: 5 }, grp);
-    el('rect', { class: 'rateBar', x: 0, y: NODE_H / 2 - 9, width: 3, height: 18, rx: 1 }, grp);
-    const title = el('text', { class: 'title', x: w / 2, y: NODE_H / 2 + 4, 'text-anchor': 'middle' }, grp);
-    title.textContent = titleOf(n);
+    const h = nodeH(n);
+    el('rect', { class: 'body', width: w, height: h, rx: 5 }, grp);
+    el('rect', { class: 'rateBar', x: 0, y: h / 2 - 9, width: 3, height: 18, rx: 1 }, grp);
+    if (isCode(n)) {
+      // The code itself, monospace, between the pin rows.
+      codeLines(n).forEach((line, k) => {
+        const t = el('text', { class: 'codeText', x: 12, y: 30 + k * CODE_LINE_H }, grp);
+        t.textContent = line;
+      });
+      if (portsOf(n).error) {
+        const t = el('text', { class: 'codeErr', x: w - 8, y: h - 18, 'text-anchor': 'end' }, grp);
+        t.textContent = '⚠ ' + portsOf(n).error;
+      }
+    } else {
+      const title = el('text', { class: 'title', x: w / 2, y: h / 2 + 4, 'text-anchor': 'middle' }, grp);
+      title.textContent = titleOf(n);
+    }
     const list = (dir) => (dir === 'in' ? ins(n) : outs(n));
     for (const dir of ['in', 'out']) {
       const ports = list(dir);
       const gap = w / Math.max(1, ports.length);
       ports.forEach((p, i) => {
-        const x = gap * (i + 0.5), y = dir === 'in' ? 0 : NODE_H;
-        const lbl = el('text', { class: 'plabel', x, y: dir === 'in' ? 13 : NODE_H - 6, 'text-anchor': 'middle' }, grp);
+        const x = gap * (i + 0.5), y = dir === 'in' ? 0 : h;
+        const lbl = el('text', { class: 'plabel', x, y: dir === 'in' ? 13 : h - 6, 'text-anchor': 'middle' }, grp);
         let text = p.name;
         if (dir === 'in' && !isConnected(id, p.name)) {
           const v = n.values && n.values[p.name] !== undefined ? n.values[p.name] : p.default;
@@ -259,7 +295,7 @@ function render() {
       });
     }
     if (d && d.kind === 'subgraph') {
-      const sub = el('text', { class: 'sub', x: w - 6, y: NODE_H / 2 + 4, 'text-anchor': 'end' }, grp);
+      const sub = el('text', { class: 'sub', x: w - 6, y: h / 2 + 4, 'text-anchor': 'end' }, grp);
       sub.textContent = '⧉';
     }
   }
@@ -312,9 +348,16 @@ svg.addEventListener('pointerdown', (ev) => {
     inspect();
     return;
   }
-  drag = { kind: 'pan', start: [ev.clientX, ev.clientY], orig: [S.view.x, S.view.y], moved: false };
+  if (ev.button === 0 && !ev.altKey) {
+    // Left-drag on empty canvas: box select (shift adds to the selection).
+    drag = { kind: 'box', start: toWorld(ev), add: ev.shiftKey, before: new Set(S.sel), moved: false };
+  } else {
+    // Right / middle / alt-drag: pan.
+    drag = { kind: 'pan', start: [ev.clientX, ev.clientY], orig: [S.view.x, S.view.y], moved: false };
+  }
   svg.setPointerCapture(ev.pointerId);
 });
+svg.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
 svg.addEventListener('pointermove', (ev) => {
   if (!drag) return;
@@ -324,6 +367,23 @@ svg.addEventListener('pointermove', (ev) => {
     S.view.x = drag.orig[0] + dx;
     S.view.y = drag.orig[1] + dy;
     $('world').setAttribute('transform', `translate(${S.view.x},${S.view.y}) scale(${S.view.k})`);
+  } else if (drag.kind === 'box') {
+    const [wx, wy] = toWorld(ev);
+    const [sx, sy] = drag.start;
+    if (!drag.moved && Math.abs(wx - sx) + Math.abs(wy - sy) < 4) return;
+    drag.moved = true;
+    const x0 = Math.min(sx, wx), x1 = Math.max(sx, wx), y0 = Math.min(sy, wy), y1 = Math.max(sy, wy);
+    const box = $('selBox');
+    box.setAttribute('x', x0); box.setAttribute('y', y0);
+    box.setAttribute('width', x1 - x0); box.setAttribute('height', y1 - y0);
+    box.removeAttribute('hidden');
+    // Nodes touched by the box are selected.
+    S.sel = new Set(drag.add ? drag.before : []);
+    for (const [id, n] of Object.entries(S.graph.nodes)) {
+      if (n.pos[0] < x1 && n.pos[0] + nodeWidth(n) > x0 && n.pos[1] < y1 && n.pos[1] + nodeH(n) > y0) S.sel.add(id);
+    }
+    S.selEdge = -1;
+    render();
   } else if (drag.kind === 'move') {
     const [wx, wy] = toWorld(ev);
     const dx = wx - drag.start[0], dy = wy - drag.start[1];
@@ -343,11 +403,15 @@ svg.addEventListener('pointerup', (ev) => {
   if (!drag) return;
   const d = drag;
   drag = null;
-  if (d.kind === 'pan' && !d.moved) {
-    S.sel.clear();
+  if ((d.kind === 'pan' || d.kind === 'box') && !d.moved) {
+    if (!d.add) S.sel.clear();
     S.selEdge = -1;
     render();
     inspect();
+  } else if (d.kind === 'box') {
+    $('selBox').setAttribute('hidden', '');
+    inspect();
+    if (S.sel.size) setStatus(`${S.sel.size} nodes selected · Ctrl+E codify · Ctrl+G group`, '');
   } else if (d.kind === 'move' && d.moved) {
     S.dirty = true;
   } else if (d.kind === 'wire') {
@@ -421,6 +485,86 @@ function duplicateSelection() {
   changed();
 }
 
+// ------------------------------------------------------------------ group / ungroup / codify / expand
+// The transformations live in /shared/graph_ops.mjs (tested bit-exact in
+// test/graph_ops.mjs); these wrappers add prompts, saving and undo.
+
+const snake = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const portOf = makePortOf((t) => S.lib.get(t));
+
+function apply(result, sel, message) {
+  snapshot();
+  S.graph = result;
+  S.sel = new Set(sel);
+  S.selEdge = -1;
+  setStatus(message, 'ok');
+  changed();
+}
+
+async function groupSelection() {
+  const sel = [...S.sel];
+  if (sel.length < 2) return setStatus('select two or more nodes to group (shift-click)', 'err');
+  const name = snake(prompt('Name of the new node:', 'my_block') || '');
+  if (!name) return;
+  const type = `user.${name}`;
+  if (S.lib.has(type) && !confirm(`${type} exists. Replace it?`)) return;
+  let r;
+  try {
+    r = groupNodes(S.graph, sel, { name, type, nodeId: uniqueId(name), portOf });
+  } catch (e) {
+    return setStatus(e.message, 'err');
+  }
+  const rel = `lib/user/${name}.fdg.json`;
+  const saved = await api(`/api/graph?path=${encodeURIComponent(rel)}`, r.sub);
+  if (!saved.ok) return log(saved.error || 'saving the new node failed', 'err');
+  await loadLibrary();
+  const nid = Object.keys(r.graph.nodes).find((k) => r.graph.nodes[k].type === type && !S.graph.nodes[k]);
+  apply(r.graph, [nid], `grouped ${sel.length} nodes into ${type} (graphs/${rel}); double-click it to open`);
+}
+
+async function ungroupSelection() {
+  if (S.sel.size !== 1) return setStatus('select one subgraph or Code node to ungroup / expand', 'err');
+  const id = [...S.sel][0];
+  const d = defOf(S.graph.nodes[id]);
+  if (d && d.kind === 'code') return expandSelection();
+  if (!d || d.kind !== 'subgraph') return setStatus('only subgraph nodes (dashed border) can be ungrouped', 'err');
+  const sub = await api(`/api/graph?path=${encodeURIComponent(d.subgraph.replace(/^graphs\//, ''))}`);
+  if (sub.error) return log(sub.error, 'err');
+  const r = ungroupNode(S.graph, id, sub, { uniqueId });
+  apply(r.graph, r.ids, `ungrouped ${id} into ${r.ids.length} nodes`);
+}
+
+function codifySelection() {
+  const sel = [...S.sel];
+  if (!sel.length) return setStatus('select the nodes to codify (shift-click several)', 'err');
+  const rates = (S.info && S.info.nodeRates) || {};
+  let r;
+  try {
+    r = codifyNodes(S.graph, sel, { portOf, uniqueId, rateOf: (id) => rates[id] });
+  } catch (e) {
+    return setStatus(e.message, 'err');
+  }
+  if (!r.created.length) return setStatus('nothing to codify: select chains of maths nodes', 'err');
+  apply(r.graph, r.created, `codified into ${r.created.length} Code node(s)` +
+    (r.skipped.length ? `; kept ${r.skipped.length} stateful node(s)` : ''));
+}
+
+function expandSelection() {
+  const ids = [...S.sel].filter((id) => defOf(S.graph.nodes[id])?.kind === 'code');
+  if (!ids.length) return setStatus('select a Code node to expand', 'err');
+  let g = S.graph, all = [];
+  try {
+    for (const id of ids) {
+      const r = expandCode(g, id, { uniqueId: (b) => { let k = b, i = 1; while (g.nodes[k]) k = `${b}${++i}`; return k; } });
+      g = r.graph;
+      all = all.concat(r.ids);
+    }
+  } catch (e) {
+    return setStatus(e.message, 'err');
+  }
+  apply(g, all, `expanded into ${all.length} nodes`);
+}
+
 document.addEventListener('keydown', (ev) => {
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); save(false); return; }
@@ -429,6 +573,13 @@ document.addEventListener('keydown', (ev) => {
   else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z') { undoRedo(S.undo, S.redo); ev.preventDefault(); }
   else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'y') { undoRedo(S.redo, S.undo); ev.preventDefault(); }
   else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'd') { duplicateSelection(); ev.preventDefault(); }
+  else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'g') {
+    ev.preventDefault();
+    ev.shiftKey ? ungroupSelection() : groupSelection();
+  } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'e') {
+    ev.preventDefault();
+    ev.shiftKey ? expandSelection() : codifySelection();
+  }
 });
 
 function undoRedo(from, to) {
@@ -452,6 +603,8 @@ function addNode(type, pos) {
     n.props = {};
     if (d.props.name) n.props.name = uniqueName(d.props.name.default, type);
     if (d.props.channel) n.props.channel = nextChannel(type);
+  } else if (d.kind === 'code') {
+    n.props = { code: d.props.code.default };
   }
   S.graph.nodes[id] = n;
   S.sel = new Set([id]);
@@ -577,6 +730,30 @@ function field(type, value, opts, onChange) {
     e.type = 'checkbox';
     e.checked = value === true || value === 1;
     e.addEventListener('change', () => onChange(e.checked));
+  } else if (type === 'code') {
+    e = document.createElement('textarea');
+    e.className = 'codeEdit';
+    e.spellcheck = false;
+    e.rows = Math.max(4, String(value ?? '').split('\n').length + 1);
+    e.value = value ?? '';
+    const err = document.createElement('div');
+    err.className = 'codeErrBox';
+    const check = () => {
+      const p = portsOfNode({ props: { code: e.value } }, { kind: 'code', props: { code: { default: '' } } });
+      err.textContent = p.error ? p.error : `in: ${p.inputs.map((i) => i.name).join(', ') || '-'}   out: ${p.outputs.map((o) => o.name).join(', ')}`;
+      err.classList.toggle('bad', !!p.error);
+      return !p.error;
+    };
+    e.addEventListener('input', check);
+    e.addEventListener('change', () => { if (check()) onChange(e.value); });
+    e.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); if (check()) onChange(e.value); }
+      ev.stopPropagation();
+    });
+    setTimeout(check);
+    const wrap = document.createElement('div');
+    wrap.append(e, err);
+    return wrap;
   } else if (type === 'string') {
     e = document.createElement('input');
     e.type = 'text';
@@ -648,12 +825,23 @@ function inspectNode(box, id) {
     box.appendChild(pt);
     for (const [k, p] of props) {
       const cur = n.props && n.props[k] !== undefined ? n.props[k] : p.default;
-      row(pt, k, field(p.type, cur, p, (v) => {
+      const editor = field(p.type, cur, p, (v) => {
         snapshot();
         n.props = n.props || {};
         n.props[k] = v;
+        // Ports may have changed (Code nodes): drop wires to pins that are gone.
+        const inNames = new Set(ins(n).map((q) => q.name)), outNames = new Set(outs(n).map((q) => q.name));
+        S.graph.edges = S.graph.edges.filter(([a, b]) => {
+          const [na, pa] = splitEnd(a), [nb, pb] = splitEnd(b);
+          return (na !== id || outNames.has(pa)) && (nb !== id || inNames.has(pb));
+        });
         changed();
-      }));
+      });
+      if (p.type === 'code') {
+        sect(box, 'Code  (Ctrl+Enter or leave the box to apply)');
+        box.appendChild(editor);
+        box.insertAdjacentHTML('beforeend', `<div class="doc">Functions: ${Object.entries(FUNCS).map(([f, d]) => `<span title="${esc(d.doc)}">${f}</span>`).join(' ')} · constants sr, pi · <code>in x = 0.5</code> declares a default</div>`);
+      } else row(pt, k, editor);
     }
   }
   if (d.inputs.length) {
@@ -682,7 +870,12 @@ function inspectNode(box, id) {
     const b = document.createElement('button');
     b.textContent = 'Open subgraph';
     b.addEventListener('click', () => openGraph(d.subgraph.replace(/^graphs\//, ''), true));
-    box.appendChild(b);
+    const u = document.createElement('button');
+    u.textContent = 'Ungroup';
+    u.title = 'Replace this node by its contents (Ctrl+Shift+G)';
+    u.style.marginLeft = '6px';
+    u.addEventListener('click', ungroupSelection);
+    box.append(b, u);
   }
 }
 
@@ -1073,3 +1266,9 @@ window.addEventListener('beforeunload', (ev) => {
   const start = new URLSearchParams(location.search).get('graph') || 'examples/plaits_drums.fdg.json';
   await openGraph(start, false);
 })();
+
+$('btnGroup').addEventListener('click', groupSelection);
+$('btnUngroup').addEventListener('click', ungroupSelection);
+$('btnCodify').addEventListener('click', codifySelection);
+$('btnExpand').addEventListener('click', expandSelection);
+

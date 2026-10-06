@@ -61,6 +61,26 @@
      "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
      "outputs": [{"name": "out", "type": "bool", "expr": "({a} < {b})"}]},
 
+    {"type": "math.greater", "label": ">", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "bool", "expr": "({a} > {b})"}]},
+
+    {"type": "math.less_eq", "label": "<=", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "bool", "expr": "({a} <= {b})"}]},
+
+    {"type": "math.greater_eq", "label": ">=", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "bool", "expr": "({a} >= {b})"}]},
+
+    {"type": "math.equal", "label": "==", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "bool", "expr": "({a} == {b})"}]},
+
+    {"type": "math.not_equal", "label": "!=", "category": "Math",
+     "inputs": [{"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0}],
+     "outputs": [{"name": "out", "type": "bool", "expr": "({a} != {b})"}]},
+
     {"type": "math.semitones_to_ratio", "label": "st->ratio", "category": "Math",
      "doc": "2^(x/12) via stmlib's pitch tables (x in -128..127).",
      "include": "stmlib/dsp/units.h",

@@ -1,0 +1,45 @@
+{
+  "format": "fd-graph/1",
+  "name": "mode",
+  "doc": "One resonant mode of a modal body: tuned to f0 * ratio (kept below Nyquist), resonance 1 + f * q * q_scale, then a Mode Resonator. Stack several with different ratios for drums, bells, bars, plates.",
+  "export": {
+    "type": "drum.mode",
+    "label": "Mode",
+    "category": "Drum Blocks",
+    "doc": "A tuned resonant mode: frequency f0 * ratio, resonance 1 + f * (q * q_scale), output gain * (bp(exc) + exc * leak)."
+  },
+  "nodes": {
+    "exc":     {"type": "graph.inlet", "props": {"name": "exc", "order": 0}},
+    "f0":      {"type": "graph.inlet", "props": {"name": "f0", "default": 0.004, "max": 0.1, "order": 1}},
+    "ratio":   {"type": "graph.inlet", "props": {"name": "ratio", "default": 1, "max": 16, "order": 2}},
+    "q":       {"type": "graph.inlet", "props": {"name": "q", "default": 2000, "max": 10000, "order": 3}},
+    "q_scale": {"type": "graph.inlet", "props": {"name": "q_scale", "default": 1, "max": 2, "order": 4}},
+    "gain":    {"type": "graph.inlet", "props": {"name": "gain", "default": 1, "max": 8, "order": 5}},
+    "leak":    {"type": "graph.inlet", "props": {"name": "leak", "default": 0, "order": 6}},
+
+    "f_raw":  {"type": "math.mul"},
+    "f":      {"type": "math.min", "values": {"b": 0.499}},
+    "qq":     {"type": "math.mul"},
+    "fq":     {"type": "math.mul"},
+    "res":    {"type": "math.add", "values": {"a": 1}},
+    "body":   {"type": "plaits.mode_resonator"},
+
+    "out":    {"type": "graph.outlet", "props": {"name": "out"}}
+  },
+  "edges": [
+    ["f0.out", "f_raw.a"],
+    ["ratio.out", "f_raw.b"],
+    ["f_raw.out", "f.a"],
+    ["q.out", "qq.a"],
+    ["q_scale.out", "qq.b"],
+    ["f.out", "fq.a"],
+    ["qq.out", "fq.b"],
+    ["fq.out", "res.b"],
+    ["exc.out", "body.exc"],
+    ["f.out", "body.f"],
+    ["res.out", "body.q"],
+    ["gain.out", "body.gain"],
+    ["leak.out", "body.leak"],
+    ["body.out", "out.value"]
+  ]
+}

@@ -131,3 +131,13 @@ main { display: grid; grid-template-columns: 200px 1fr 320px; min-height: 0; }
 #status.err { color: var(--err); }
 #status.ok { color: var(--ok); }
 .tab { flex: 1; margin: 0; padding: 6px 10px; overflow: auto; font: 11px/1.45 ui-monospace, Consolas, monospace; color: #c3c8d4; white-space: pre; }
+
+/* Code nodes and selection */
+.node text.codeText { font: 11px/1 ui-monospace, Consolas, monospace; fill: #e6d9a8; white-space: pre; }
+.node text.codeErr { font-size: 10px; fill: var(--err); }
+.selBox { fill: rgba(108, 182, 255, .08); stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+.selBox[hidden] { display: none; }
+#inspector textarea.codeEdit { width: 100%; font: 12px/1.5 ui-monospace, Consolas, monospace; color: #e6d9a8; background: #15171c; padding: 6px; resize: vertical; tab-size: 2; }
+.codeErrBox { font: 11px ui-monospace, Consolas, monospace; color: var(--dim); margin: 3px 0 6px; }
+.codeErrBox.bad { color: var(--err); }
+#inspector code { font-family: ui-monospace, Consolas, monospace; color: #e6d9a8; }

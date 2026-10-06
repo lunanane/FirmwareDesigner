@@ -1,0 +1,38 @@
+{
+  "format": "fd-graph/1",
+  "name": "punch_feedback",
+  "doc": "The 808 kick's self-FM (Q43 and R170 leakage): the resonator's lowpass output, one sample late, through a diode, raises the pitch while the drum is loud. Contains the loop's z^-1, so wiring the resonator's lp straight into `lp` closes the feedback loop legally.",
+  "export": {
+    "type": "drum.punch_feedback",
+    "label": "Punch Feedback",
+    "category": "Drum Blocks",
+    "doc": "Self-FM from the resonator: fm = (0.7 + diode(10 * lp[n-1] - 1)) * 0.08 * amount. Holds the one-sample delay of the feedback loop."
+  },
+  "nodes": {
+    "reset":  {"type": "graph.inlet", "props": {"name": "reset", "type": "trig", "order": 0}},
+    "lp":     {"type": "graph.inlet", "props": {"name": "lp", "order": 1, "doc": "resonator lowpass output"}},
+    "amount": {"type": "graph.inlet", "props": {"name": "amount", "default": 0.5, "order": 2}},
+
+    "z":      {"type": "core.delay1", "doc": "feedback: last sample's lp"},
+    "x10":    {"type": "math.mul", "values": {"a": 10}},
+    "bias":   {"type": "math.sub", "values": {"b": 1}},
+    "diode":  {"type": "plaits.diode"},
+    "punch":  {"type": "math.add", "values": {"a": 0.7}},
+    "scaled": {"type": "math.mul", "values": {"b": 0.08}},
+    "fm":     {"type": "math.mul"},
+
+    "out":    {"type": "graph.outlet", "props": {"name": "fm"}}
+  },
+  "edges": [
+    ["reset.out", "z.reset"],
+    ["lp.out", "z.in"],
+    ["z.out", "x10.b"],
+    ["x10.out", "bias.a"],
+    ["bias.out", "diode.in"],
+    ["diode.out", "punch.b"],
+    ["punch.out", "scaled.a"],
+    ["scaled.out", "fm.a"],
+    ["amount.out", "fm.b"],
+    ["fm.out", "out.value"]
+  ]
+}

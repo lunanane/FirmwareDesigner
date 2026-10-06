@@ -1,0 +1,49 @@
+{
+  "format": "fd-graph/1",
+  "name": "resonator_808",
+  "doc": "The 808 kick's bridged-T resonator as an SVF: Q grows exponentially with decay (q_scale * 2^(decay * q_range / 12)), resonance tracks frequency (1 + Q * f), and the input is normalised by 0.001 / f0 so low notes are not louder.",
+  "export": {
+    "type": "drum.resonator_808",
+    "label": "808 Resonator",
+    "category": "Drum Blocks",
+    "doc": "Band-pass resonator ringing at f with a decay control. in is scaled by 0.001 / f0. Outputs band-pass (the drum) and low-pass (for feedback)."
+  },
+  "nodes": {
+    "in":      {"type": "graph.inlet", "props": {"name": "in", "order": 0}},
+    "f":       {"type": "graph.inlet", "props": {"name": "f", "default": 0.001, "max": 0.4, "order": 1, "doc": "resonant frequency (normalised)"}},
+    "f0":      {"type": "graph.inlet", "props": {"name": "f0", "default": 0.001, "max": 0.1, "order": 2, "doc": "base frequency, for input gain"}},
+    "decay":   {"type": "graph.inlet", "props": {"name": "decay", "default": 0.5, "order": 3}},
+    "q_scale": {"type": "graph.inlet", "props": {"name": "q_scale", "default": 1500, "max": 5000, "order": 4}},
+    "q_range": {"type": "graph.inlet", "props": {"name": "q_range", "default": 80, "max": 120, "order": 5, "doc": "semitones of Q over the decay range"}},
+
+    "gain":    {"type": "math.div", "values": {"a": 0.001}},
+    "decay_st":{"type": "math.mul"},
+    "q_ratio": {"type": "math.semitones_to_ratio"},
+    "q":       {"type": "math.mul"},
+    "qf":      {"type": "math.mul"},
+    "res":     {"type": "math.add", "values": {"a": 1}},
+    "drive":   {"type": "math.mul"},
+    "svf":     {"type": "filter.svf", "props": {"approx": "DIRTY"}},
+
+    "bp":      {"type": "graph.outlet", "props": {"name": "bp", "order": 0}},
+    "lp":      {"type": "graph.outlet", "props": {"name": "lp", "order": 1}}
+  },
+  "edges": [
+    ["f0.out", "gain.b"],
+    ["decay.out", "decay_st.a"],
+    ["q_range.out", "decay_st.b"],
+    ["decay_st.out", "q_ratio.x"],
+    ["q_scale.out", "q.a"],
+    ["q_ratio.out", "q.b"],
+    ["q.out", "qf.a"],
+    ["f.out", "qf.b"],
+    ["qf.out", "res.b"],
+    ["in.out", "drive.a"],
+    ["gain.out", "drive.b"],
+    ["f.out", "svf.f"],
+    ["res.out", "svf.q"],
+    ["drive.out", "svf.in"],
+    ["svf.bp", "bp.value"],
+    ["svf.lp", "lp.value"]
+  ]
+}

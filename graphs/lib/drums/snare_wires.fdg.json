@@ -1,0 +1,75 @@
+{
+  "format": "fd-graph/1",
+  "name": "snare_wires",
+  "doc": "The analog snare's wires: half-wave rectified white noise with an exponential envelope (restarted at 2 on each hit, faster with less decay), band-passed around 16 * f0. Also outputs the curved snappy amount the mixer needs.",
+  "export": {
+    "type": "drum.snare_wires",
+    "label": "Snare Wires",
+    "category": "Drum Blocks",
+    "doc": "Noise burst for snares: rectified noise * envelope * snappy -> band-pass at 16 * f0. out = the wires, snappy_curve = clamp(snappy * 1.1 - 0.05) for mixing."
+  },
+  "nodes": {
+    "trig":   {"type": "graph.inlet", "props": {"name": "trig", "type": "trig", "order": 0}},
+    "f0":     {"type": "graph.inlet", "props": {"name": "f0", "default": 0.004, "max": 0.1, "order": 1}},
+    "decay":  {"type": "graph.inlet", "props": {"name": "decay", "default": 0.5, "order": 2}},
+    "snappy": {"type": "graph.inlet", "props": {"name": "snappy", "default": 0.5, "order": 3}},
+
+    "snap_a":  {"type": "math.mul", "values": {"b": 1.1}},
+    "snap_b":  {"type": "math.sub", "values": {"b": 0.05}},
+    "snappy2": {"type": "math.clamp", "values": {"lo": 0, "hi": 1}},
+
+    "neg_decay": {"type": "math.neg", "doc": "1 - 0.0017 * 2^(-decay * (50 + 10 * snappy) / 12)"},
+    "snap10":    {"type": "math.mul", "values": {"b": 10}},
+    "snap50":    {"type": "math.add", "values": {"a": 50}},
+    "ne_st_in":  {"type": "math.mul"},
+    "ne_st":     {"type": "math.semitones_to_ratio"},
+    "ne_k":      {"type": "math.mul", "values": {"a": 0.0017}},
+    "env_coef":  {"type": "math.sub", "values": {"a": 1}},
+
+    "noise":     {"type": "noise.white", "doc": "C56 / R194 / Q48"},
+    "rectify":   {"type": "math.rectify", "doc": "D54"},
+    "env":       {"type": "env.exp_decay", "values": {"start": 2}},
+    "env_snap":  {"type": "math.mul"},
+    "env_x2":    {"type": "math.mul", "values": {"b": 2}},
+    "vca":       {"type": "math.mul"},
+
+    "fn_raw":    {"type": "math.mul", "values": {"b": 16}},
+    "fn":        {"type": "math.clamp", "values": {"lo": 0, "hi": 0.499}},
+    "fn_q_a":    {"type": "math.mul", "values": {"b": 1.5}},
+    "fn_q":      {"type": "math.add", "values": {"a": 1}},
+    "bp":        {"type": "filter.svf", "props": {"approx": "FAST"}, "doc": "C66 / R201 / C67 / Q49"},
+
+    "out":        {"type": "graph.outlet", "props": {"name": "out", "order": 0}},
+    "snappy_out": {"type": "graph.outlet", "props": {"name": "snappy_curve", "order": 1}}
+  },
+  "edges": [
+    ["snappy.out", "snap_a.a"],
+    ["snap_a.out", "snap_b.a"],
+    ["snap_b.out", "snappy2.x"],
+
+    ["decay.out", "neg_decay.a"],
+    ["snappy.out", "snap10.a"],
+    ["snap10.out", "snap50.b"],
+    ["neg_decay.out", "ne_st_in.a"], ["snap50.out", "ne_st_in.b"],
+    ["ne_st_in.out", "ne_st.x"],
+    ["ne_st.out", "ne_k.b"],
+    ["ne_k.out", "env_coef.b"],
+
+    ["noise.out", "rectify.x"],
+    ["trig.out", "env.trig"],
+    ["env_coef.out", "env.coef"],
+    ["env.out", "env_snap.a"], ["snappy2.out", "env_snap.b"],
+    ["env_snap.out", "env_x2.a"],
+    ["rectify.out", "vca.a"], ["env_x2.out", "vca.b"],
+
+    ["f0.out", "fn_raw.a"],
+    ["fn_raw.out", "fn.x"],
+    ["fn.out", "fn_q_a.a"],
+    ["fn_q_a.out", "fn_q.b"],
+    ["fn.out", "bp.f"], ["fn_q.out", "bp.q"],
+    ["vca.out", "bp.in"],
+
+    ["bp.bp", "out.value"],
+    ["snappy2.out", "snappy_out.value"]
+  ]
+}

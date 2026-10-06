@@ -1,0 +1,220 @@
+{
+  "format": "fd-graph/1",
+  "name": "plaits_kick_code",
+  "label": "FD Plaits Kick (code view)",
+  "doc": "The Plaits analog kick ungrouped all the way down and then codified: every maths chain is one Code node, only the stateful parts (pulse generators, one-poles, SVF, z^-1) remain nodes. Same sound, bit for bit, as plaits_drums out 1.",
+  "targets": {
+    "distingnt": {
+      "guid": "FdKc"
+    }
+  },
+  "nodes": {
+    "kick_in": {
+      "type": "io.trigger",
+      "props": {
+        "name": "Kick"
+      }
+    },
+    "kick_hz": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Pitch",
+        "min": 30,
+        "max": 120,
+        "default": 50,
+        "unit": "hz",
+        "decimals": 1
+      }
+    },
+    "kick_tone": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Tone",
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      }
+    },
+    "kick_decay": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Decay",
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      }
+    },
+    "kick_punch": {
+      "type": "io.param",
+      "props": {
+        "name": "Kick Punch",
+        "min": 0,
+        "max": 1,
+        "default": 0.6
+      }
+    },
+    "out_kick": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 0
+      }
+    },
+    "kick_exciter_pulse": {
+      "type": "plaits.trigger_pulse",
+      "values": {
+        "duration": 0.001,
+        "decay": 0.0002
+      }
+    },
+    "kick_exciter_lp": {
+      "type": "filter.one_pole"
+    },
+    "kick_fm_env_gate": {
+      "type": "plaits.fm_pulse",
+      "values": {
+        "duration": 0.006,
+        "tail": 0.05
+      }
+    },
+    "kick_fm_env_lp": {
+      "type": "filter.one_pole"
+    },
+    "kick_punch2_z": {
+      "type": "core.delay1",
+      "doc": "feedback: last sample's lp"
+    },
+    "kick_resonator_svf": {
+      "type": "filter.svf",
+      "props": {
+        "approx": "DIRTY"
+      }
+    },
+    "kick_tone_lp_lp": {
+      "type": "filter.one_pole"
+    },
+    "code": {
+      "type": "core.code",
+      "props": {
+        "code": "kick_f0 = kick_hz / sr\nkick_diode = diode(kick_exciter_pulse - kick_exciter_lp + kick_exciter_pulse * 0.044)\nout kick_pitch_clip = clamp(kick_f0 * (1 + kick_fm_env_lp * 1.7 * kick_punch + (0.7 + diode(10 * kick_punch2_z - 1)) * 0.08 * 0.3), 0, 0.4)\nkick_resonator_gain = 0.001 / kick_f0\nkick_resonator_q = 1500 * st2r(kick_decay * 80)\nout kick_resonator_res = 1 + kick_resonator_q * kick_pitch_clip\nout kick_resonator_drive = (kick_diode - kick_fm_env_gate_retrig * 0.2) * kick_resonator_gain\nout kick_tone_lp_cutoff = min(4 * kick_f0 * st2r(kick_tone * 108), 1)\nkick_tone_lp_leak_gain = 0.08 * (kick_tone + 0.25)\nout kick_tone_lp_mix = kick_diode * kick_tone_lp_leak_gain + kick_resonator_svf_bp"
+      }
+    },
+    "code2": {
+      "type": "core.code",
+      "props": {
+        "code": "out kick_filt_coef_coef = 1 / (0.0001 * sr)"
+      }
+    },
+    "code3": {
+      "type": "core.code",
+      "props": {
+        "code": "out kick_exciter_height = 3 + 7 * kick_in_velocity"
+      }
+    }
+  },
+  "edges": [
+    [
+      "kick_hz.value",
+      "code.kick_hz"
+    ],
+    [
+      "kick_in.velocity",
+      "code3.kick_in_velocity"
+    ],
+    [
+      "kick_in.trig",
+      "kick_exciter_pulse.trig"
+    ],
+    [
+      "code3.kick_exciter_height",
+      "kick_exciter_pulse.height"
+    ],
+    [
+      "kick_exciter_pulse.out",
+      "kick_exciter_lp.in"
+    ],
+    [
+      "code2.kick_filt_coef_coef",
+      "kick_exciter_lp.coef"
+    ],
+    [
+      "kick_exciter_pulse.out",
+      "code.kick_exciter_pulse"
+    ],
+    [
+      "kick_exciter_lp.out",
+      "code.kick_exciter_lp"
+    ],
+    [
+      "kick_in.trig",
+      "kick_fm_env_gate.trig"
+    ],
+    [
+      "kick_fm_env_gate.gate",
+      "kick_fm_env_lp.in"
+    ],
+    [
+      "code2.kick_filt_coef_coef",
+      "kick_fm_env_lp.coef"
+    ],
+    [
+      "kick_fm_env_lp.out",
+      "code.kick_fm_env_lp"
+    ],
+    [
+      "kick_punch.value",
+      "code.kick_punch"
+    ],
+    [
+      "kick_fm_env_gate.retrig",
+      "code.kick_fm_env_gate_retrig"
+    ],
+    [
+      "kick_in.trig",
+      "kick_punch2_z.reset"
+    ],
+    [
+      "kick_punch2_z.out",
+      "code.kick_punch2_z"
+    ],
+    [
+      "kick_decay.value",
+      "code.kick_decay"
+    ],
+    [
+      "code.kick_pitch_clip",
+      "kick_resonator_svf.f"
+    ],
+    [
+      "code.kick_resonator_res",
+      "kick_resonator_svf.q"
+    ],
+    [
+      "code.kick_resonator_drive",
+      "kick_resonator_svf.in"
+    ],
+    [
+      "kick_resonator_svf.lp",
+      "kick_punch2_z.in"
+    ],
+    [
+      "kick_tone.value",
+      "code.kick_tone"
+    ],
+    [
+      "kick_resonator_svf.bp",
+      "code.kick_resonator_svf_bp"
+    ],
+    [
+      "code.kick_tone_lp_mix",
+      "kick_tone_lp_lp.in"
+    ],
+    [
+      "code.kick_tone_lp_cutoff",
+      "kick_tone_lp_lp.coef"
+    ],
+    [
+      "kick_tone_lp_lp.out",
+      "out_kick.in"
+    ]
+  ]
+}

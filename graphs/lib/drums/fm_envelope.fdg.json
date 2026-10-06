@@ -1,0 +1,40 @@
+{
+  "format": "fd-graph/1",
+  "name": "fm_envelope",
+  "doc": "The 808 kick's pitch-knock envelope: a 6 ms gate after the trigger, smoothed by a one-pole, scaled by depth * amount. Also emits the retrigger pulse (a negative kick when the gate ends, decaying over `tail`).",
+  "export": {
+    "type": "drum.fm_envelope",
+    "label": "FM Pulse Env",
+    "category": "Drum Blocks",
+    "doc": "Attack pitch envelope: fm = lp(gate) * depth * amount. retrig = -0.8 at the gate's end, decaying with `tail`."
+  },
+  "nodes": {
+    "trig":     {"type": "graph.inlet", "props": {"name": "trig", "type": "trig", "order": 0}},
+    "amount":   {"type": "graph.inlet", "props": {"name": "amount", "default": 0.5, "order": 1}},
+    "lp_coef":  {"type": "graph.inlet", "props": {"name": "lp_coef", "default": 0.2, "order": 2}},
+    "duration": {"type": "graph.inlet", "props": {"name": "duration", "default": 0.006, "max": 0.05, "order": 3}},
+    "tail":     {"type": "graph.inlet", "props": {"name": "tail", "default": 0.05, "max": 0.5, "order": 4}},
+    "depth":    {"type": "graph.inlet", "props": {"name": "depth", "default": 1.7, "max": 4, "order": 5}},
+
+    "gate":    {"type": "plaits.fm_pulse"},
+    "lp":      {"type": "filter.one_pole"},
+    "scaled":  {"type": "math.mul"},
+    "fm":      {"type": "math.mul"},
+
+    "fm_out":     {"type": "graph.outlet", "props": {"name": "fm", "order": 0}},
+    "retrig_out": {"type": "graph.outlet", "props": {"name": "retrig", "order": 1}}
+  },
+  "edges": [
+    ["trig.out", "gate.trig"],
+    ["duration.out", "gate.duration"],
+    ["tail.out", "gate.tail"],
+    ["gate.gate", "lp.in"],
+    ["lp_coef.out", "lp.coef"],
+    ["lp.out", "scaled.a"],
+    ["depth.out", "scaled.b"],
+    ["scaled.out", "fm.a"],
+    ["amount.out", "fm.b"],
+    ["fm.out", "fm_out.value"],
+    ["gate.retrig", "retrig_out.value"]
+  ]
+}

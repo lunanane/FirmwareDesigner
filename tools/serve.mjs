@@ -22,6 +22,7 @@ import * as arplus from './fdc/targets/arplus.mjs';
 const TARGETS = { host, distingnt, arplus };
 const PORT = Number(process.argv[process.argv.indexOf('--port') + 1]) || 8320;
 const EDITOR = path.join(ROOT, 'editor');
+const SHARED = path.join(ROOT, 'tools', 'fdc', 'shared');
 const GRAPHS = path.join(ROOT, 'graphs');
 const PREVIEW = path.join(ROOT, 'build', 'preview');
 
@@ -149,9 +150,12 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-    const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
-    const file = path.resolve(EDITOR, rel);
-    if (!file.startsWith(EDITOR + path.sep) || !fs.existsSync(file)) return send(res, 404, 'not found', 'text/plain');
+    // /shared/* = modules used by both the compiler and the editor.
+    const shared = url.pathname.startsWith('/shared/');
+    const dir = shared ? SHARED : EDITOR;
+    const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(shared ? 8 : 1));
+    const file = path.resolve(dir, rel);
+    if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return send(res, 404, 'not found', 'text/plain');
     return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
   } catch (e) {
     return send(res, 500, { ok: false, error: e.message });

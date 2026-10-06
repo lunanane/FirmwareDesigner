@@ -1,0 +1,24 @@
+{
+  "format": "fd-graph/1",
+  "name": "time_to_coef",
+  "doc": "One-pole coefficient from a time constant: 1 / (seconds * sample rate). Runs once at init when the time is a constant.",
+  "export": {
+    "type": "util.time_to_coef",
+    "label": "Time → Coef",
+    "category": "Building Blocks",
+    "doc": "1 / (seconds * sample rate): the coefficient for One Pole LP with time constant `seconds`."
+  },
+  "nodes": {
+    "seconds": {"type": "graph.inlet", "props": {"name": "seconds", "default": 0.0001, "min": 0, "max": 1, "order": 0}, "pos": [40, 30]},
+    "sr":      {"type": "core.sample_rate", "pos": [200, 30]},
+    "samples": {"type": "math.mul", "pos": [40, 130]},
+    "coef":    {"type": "math.div", "values": {"a": 1}, "pos": [40, 230]},
+    "out":     {"type": "graph.outlet", "props": {"name": "coef"}, "pos": [40, 330]}
+  },
+  "edges": [
+    ["seconds.out", "samples.a"],
+    ["sr.sr", "samples.b"],
+    ["samples.out", "coef.b"],
+    ["coef.out", "out.value"]
+  ]
+}

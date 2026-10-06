@@ -1,0 +1,78 @@
+{
+  "format": "fd-graph/1",
+  "name": "modal_shell",
+  "doc": "The analog snare's shell: five Modes at the 808-style ratios 1, 2, 3.18, 4.16, 5.62. Mode 1 is excited by the high-passed pulse, the others by 0.026 * pulse. Decay sets Q (cubic curve), tone sets the mode gains, snappy sets how much excitation leaks past. Summed and soft-clipped.",
+  "export": {
+    "type": "drum.modal_shell",
+    "label": "Modal Shell",
+    "category": "Drum Blocks",
+    "doc": "Five-mode drum shell (Plaits analog snare): exc drives mode 1, pulse the upper modes. decay -> Q, tone -> mode gains, snappy -> exciter leak."
+  },
+  "nodes": {
+    "exc":    {"type": "graph.inlet", "props": {"name": "exc", "order": 0}},
+    "pulse":  {"type": "graph.inlet", "props": {"name": "pulse", "order": 1}},
+    "f0":     {"type": "graph.inlet", "props": {"name": "f0", "default": 0.004, "max": 0.1, "order": 2}},
+    "decay":  {"type": "graph.inlet", "props": {"name": "decay", "default": 0.5, "order": 3}},
+    "tone":   {"type": "graph.inlet", "props": {"name": "tone", "default": 0.5, "order": 4}},
+    "snappy": {"type": "graph.inlet", "props": {"name": "snappy", "default": 0.5, "order": 5}},
+
+    "d_m1":     {"type": "math.sub", "values": {"b": 1}, "doc": "decay * (1 + decay * (decay - 1))"},
+    "d_m2":     {"type": "math.mul"},
+    "d_m3":     {"type": "math.add", "values": {"a": 1}},
+    "decay_xt": {"type": "math.mul"},
+    "dxt84":    {"type": "math.mul", "values": {"b": 84}},
+    "dxt_st":   {"type": "math.semitones_to_ratio"},
+    "q":        {"type": "math.mul", "values": {"a": 2000}},
+
+    "two_minus":{"type": "math.sub", "values": {"a": 2}, "doc": "leak = snappy * (2 - snappy) * 0.1"},
+    "leak_a":   {"type": "math.mul"},
+    "leak":     {"type": "math.mul", "values": {"b": 0.1}},
+
+    "gains":    {"type": "plaits.snare_gains"},
+    "exc_n":    {"type": "math.mul", "values": {"a": 0.026}},
+
+    "mode0": {"type": "drum.mode", "values": {"ratio": 1.0, "q_scale": 1.0}},
+    "mode1": {"type": "drum.mode", "values": {"ratio": 2.0, "q_scale": 0.25}},
+    "mode2": {"type": "drum.mode", "values": {"ratio": 3.18, "q_scale": 0.25}},
+    "mode3": {"type": "drum.mode", "values": {"ratio": 4.16, "q_scale": 0.25}},
+    "mode4": {"type": "drum.mode", "values": {"ratio": 5.62, "q_scale": 0.25}},
+
+    "sum0":  {"type": "math.add", "values": {"a": 0}},
+    "sum1":  {"type": "math.add"},
+    "sum2":  {"type": "math.add"},
+    "sum3":  {"type": "math.add"},
+    "sum4":  {"type": "math.add"},
+    "clip":  {"type": "shaper.soft_clip"},
+    "out":   {"type": "graph.outlet", "props": {"name": "out"}}
+  },
+  "edges": [
+    ["decay.out", "d_m1.a"],
+    ["decay.out", "d_m2.a"], ["d_m1.out", "d_m2.b"],
+    ["d_m2.out", "d_m3.b"],
+    ["decay.out", "decay_xt.a"], ["d_m3.out", "decay_xt.b"],
+    ["decay_xt.out", "dxt84.a"],
+    ["dxt84.out", "dxt_st.x"],
+    ["dxt_st.out", "q.b"],
+
+    ["snappy.out", "two_minus.b"],
+    ["snappy.out", "leak_a.a"], ["two_minus.out", "leak_a.b"],
+    ["leak_a.out", "leak.a"],
+
+    ["tone.out", "gains.tone"],
+    ["pulse.out", "exc_n.b"],
+
+    ["exc.out", "mode0.exc"],   ["f0.out", "mode0.f0"], ["q.out", "mode0.q"], ["gains.g0", "mode0.gain"], ["leak.out", "mode0.leak"],
+    ["exc_n.out", "mode1.exc"], ["f0.out", "mode1.f0"], ["q.out", "mode1.q"], ["gains.g1", "mode1.gain"], ["leak.out", "mode1.leak"],
+    ["exc_n.out", "mode2.exc"], ["f0.out", "mode2.f0"], ["q.out", "mode2.q"], ["gains.g2", "mode2.gain"], ["leak.out", "mode2.leak"],
+    ["exc_n.out", "mode3.exc"], ["f0.out", "mode3.f0"], ["q.out", "mode3.q"], ["gains.g3", "mode3.gain"], ["leak.out", "mode3.leak"],
+    ["exc_n.out", "mode4.exc"], ["f0.out", "mode4.f0"], ["q.out", "mode4.q"], ["gains.g4", "mode4.gain"], ["leak.out", "mode4.leak"],
+
+    ["mode0.out", "sum0.b"],
+    ["sum0.out", "sum1.a"], ["mode1.out", "sum1.b"],
+    ["sum1.out", "sum2.a"], ["mode2.out", "sum2.b"],
+    ["sum2.out", "sum3.a"], ["mode3.out", "sum3.b"],
+    ["sum3.out", "sum4.a"], ["mode4.out", "sum4.b"],
+    ["sum4.out", "clip.x"],
+    ["clip.out", "out.value"]
+  ]
+}

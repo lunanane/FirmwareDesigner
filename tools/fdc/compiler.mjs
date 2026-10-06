@@ -14,6 +14,7 @@
 //   8. emit      Patch struct (.h) + implementation (.cpp)
 
 import { subgraphPorts } from './library.mjs';
+import { parseProgram, toCpp, isBool, functionsUsed, FUNCS } from './shared/expr_lang.mjs';
 
 const R = { init: 0, control: 1, audio: 2 };
 const RATE_NAMES = ['init', 'control', 'audio'];
@@ -80,8 +81,48 @@ function portsOf(node) {
   return { inputs: d.inputs, outputs: d.outputs };
 }
 
+// A Code node becomes a subgraph: an inlet per input, one pure node per line
+// (expression from expr_lang.toCpp), an outlet per "out" line. Everything
+// downstream (rates, hoisting, liveness) then treats code lines like nodes.
+function codeSubgraph(fid, code, where, defs) {
+  let prog;
+  try {
+    prog = parseProgram(code);
+  } catch (e) {
+    throw new CompileError(`Code node ${fid.split('__').pop()}: ${e.message}`, where);
+  }
+  const g = { nodes: {}, edges: [] };
+  const isLocal = new Set(prog.statements.map((s) => s.name));
+  prog.inputs.forEach((inp, k) => {
+    g.nodes[`in_${inp.name}`] = { type: 'graph.inlet', props: { name: inp.name, default: inp.default, order: k } };
+  });
+  for (const s of prog.statements) {
+    const type = `__code:${fid}:${s.name}`;
+    const fns = functionsUsed(s.ast).map((f) => FUNCS[f]);
+    defs.set(type, {
+      type, kind: 'pure', origin: where, props: {},
+      inputs: s.uses.map((v) => ({ name: `v_${v}`, type: 'float', default: 0 })),
+      outputs: [{ name: 'result', type: isBool(s.ast) ? 'bool' : 'float', expr: toCpp(s.ast) }],
+      include: 'fd/math.h',
+      includes: fns.map((f) => f.include).filter(Boolean),
+      sources: fns.flatMap((f) => f.sources || []),
+    });
+    g.nodes[`s_${s.name}`] = { type };
+    for (const v of s.uses) {
+      g.edges.push([isLocal.has(v) ? `s_${v}.result` : `in_${v}.out`, `s_${s.name}.v_${v}`]);
+    }
+    if (s.out) {
+      g.nodes[`out_${s.name}`] = { type: 'graph.outlet', props: { name: s.name } };
+      g.edges.push([`s_${s.name}.result`, `out_${s.name}.value`]);
+    }
+  }
+  return g;
+}
+
 export function flatten(graph, lib) {
   const out = { nodes: [], edges: [], byId: new Map() };
+  const extra = new Map();  // synthetic node types (Code lines)
+  const lookup = (type) => extra.get(type) || lib.nodes.get(type);
 
   function rec(g, prefix, stack, where) {
     const subs = new Map();
@@ -89,9 +130,22 @@ export function flatten(graph, lib) {
       if (!/^[A-Za-z0-9_-]+$/.test(id) || id.includes('__')) {
         throw new CompileError(`node id "${id}" may only use letters, digits, "-" and single "_"`, where);
       }
-      const def = lib.nodes.get(n.type);
+      const def = lookup(n.type);
       if (!def) throw new CompileError(`unknown node type "${n.type}" (node ${id})`, where);
       const fid = prefix + id;
+      if (def.kind === 'code') {
+        const cg = codeSubgraph(fid, n.props && n.props.code, where, extra);
+        rec(cg, fid + '__', stack, where);
+        const map = { inlets: new Map(), outlets: new Map() };
+        for (const [cid, cn] of Object.entries(cg.nodes)) {
+          if (cn.type === 'graph.inlet') {
+            map.inlets.set(cn.props.name, fid + '__' + cid);
+            if (n.values && n.values[cn.props.name] !== undefined) out.byId.get(fid + '__' + cid).values.value = n.values[cn.props.name];
+          } else if (cn.type === 'graph.outlet') map.outlets.set(cn.props.name, fid + '__' + cid);
+        }
+        subs.set(id, map);
+        continue;
+      }
       if (def.kind === 'subgraph') {
         if (stack.includes(n.type)) throw new CompileError(`subgraph ${n.type} contains itself`, where);
         rec(def.graph, fid + '__', [...stack, n.type], def.subgraph);
@@ -477,6 +531,7 @@ export function compile(graph, lib, opts = {}) {
   for (const n of liveNodes) {
     const d = n.def;
     if (d.include) includes.add(d.include);
+    (d.includes || []).forEach((i) => includes.add(i));
     (d.globals || []).forEach((g) => globals.add(g));
     (d.sources || []).forEach((s) => sources.add(s));
     (d.onInit || []).forEach((s) => onInit.add(s));

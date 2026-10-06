@@ -1,0 +1,47 @@
+{
+  "format": "fd-graph/1",
+  "name": "tone_filter",
+  "doc": "The 808 kick's tone stage: a one-pole lowpass whose cutoff tracks the drum's pitch (4 * f0 * 2^(tone * 9)), fed with the resonator plus a little of the exciter leaking past it (more as tone opens).",
+  "export": {
+    "type": "drum.tone_filter",
+    "label": "Tone LP",
+    "category": "Drum Blocks",
+    "doc": "Pitch-tracking one-pole lowpass with exciter leak: lp(in + leak * 0.08 * (tone + 0.25)), cutoff min(4 * f0 * 2^(9 * tone), 1)."
+  },
+  "nodes": {
+    "in":   {"type": "graph.inlet", "props": {"name": "in", "order": 0}},
+    "leak": {"type": "graph.inlet", "props": {"name": "leak", "order": 1, "doc": "signal leaking past the resonator (the exciter)"}},
+    "f0":   {"type": "graph.inlet", "props": {"name": "f0", "default": 0.001, "max": 0.1, "order": 2}},
+    "tone": {"type": "graph.inlet", "props": {"name": "tone", "default": 0.5, "order": 3}},
+
+    "f0x4":      {"type": "math.mul", "values": {"a": 4}},
+    "tone_st":   {"type": "math.mul", "values": {"b": 108}},
+    "tone_ratio":{"type": "math.semitones_to_ratio"},
+    "cutoff_raw":{"type": "math.mul"},
+    "cutoff":    {"type": "math.min", "values": {"b": 1}},
+    "tone_off":  {"type": "math.add", "values": {"b": 0.25}},
+    "leak_gain": {"type": "math.mul", "values": {"a": 0.08}},
+    "leaked":    {"type": "math.mul"},
+    "mix":       {"type": "math.add"},
+    "lp":        {"type": "filter.one_pole"},
+
+    "out":       {"type": "graph.outlet", "props": {"name": "out"}}
+  },
+  "edges": [
+    ["f0.out", "f0x4.b"],
+    ["tone.out", "tone_st.a"],
+    ["tone_st.out", "tone_ratio.x"],
+    ["f0x4.out", "cutoff_raw.a"],
+    ["tone_ratio.out", "cutoff_raw.b"],
+    ["cutoff_raw.out", "cutoff.a"],
+    ["tone.out", "tone_off.a"],
+    ["tone_off.out", "leak_gain.b"],
+    ["leak.out", "leaked.a"],
+    ["leak_gain.out", "leaked.b"],
+    ["leaked.out", "mix.a"],
+    ["in.out", "mix.b"],
+    ["mix.out", "lp.in"],
+    ["cutoff.out", "lp.coef"],
+    ["lp.out", "out.value"]
+  ]
+}

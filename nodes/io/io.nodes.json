@@ -32,6 +32,14 @@
      "inputs": [{"name": "in", "type": "float", "default": 0}],
      "outputs": []},
 
+    {"type": "core.code", "label": "Code", "category": "Core", "builtin": true,
+     "doc": "Maths as text, one assignment per line. Free names become input pins, 'out name = ...' lines become output pins. Compiled like the node chain it describes: each line runs at the rate of its own inputs. Functions: min max clamp rectify xfade abs tanh st2r softclip diode sine; constants sr, pi.",
+     "props": {
+       "code": {"type": "code", "default": "out y = a * b + c"}
+     },
+     "inputs": [],
+     "outputs": []},
+
     {"type": "graph.inlet", "label": "Inlet", "category": "Graph", "builtin": true,
      "doc": "An input of this graph when it is used as a node (subgraph).",
      "props": {

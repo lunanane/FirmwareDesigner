@@ -17,6 +17,10 @@
   <button id="btnUp" title="Back to the graph this subgraph was opened from" hidden>&larr; Back</button>
   <span id="crumbs"></span>
   <span class="grow"></span>
+  <button id="btnGroup" title="Make the selected nodes a new node (Ctrl+G)">Group</button>
+  <button id="btnUngroup" title="Replace a subgraph node by its contents (Ctrl+Shift+G)">Ungroup</button>
+  <button id="btnCodify" title="Turn the selected maths nodes into Code nodes (Ctrl+E)">Codify</button>
+  <button id="btnExpand" title="Turn a Code node back into maths nodes (Ctrl+Shift+E)">Expand</button>
   <button id="btnLayout" title="Arrange nodes top-down">Arrange</button>
   <button id="btnBuildNt">Build NT</button>
   <button id="btnFlashNt">Push NT</button>
@@ -42,6 +46,7 @@
         <g id="edges"></g>
         <path id="wire" class="edge wire" d=""></path>
         <g id="nodes"></g>
+        <rect id="selBox" class="selBox" hidden></rect>
       </g>
     </svg>
     <div id="legend">
@@ -49,7 +54,7 @@
       <span class="rate control">control</span>
       <span class="rate audio">audio</span>
       <span class="rate block">block</span>
-      <span class="hint">double-click: add node · drag output pin to input pin · Del: delete · double-click a subgraph to open it</span>
+      <span class="hint">drag: box select · right-drag: pan · double-click: add node · drag output pin to input pin · Del: delete · double-click a subgraph to open it · Ctrl+G group · Ctrl+E codify (+Shift: undo it)</span>
     </div>
     <div id="quickAdd" hidden>
       <input id="quickSearch" type="search" placeholder="Add node…" autocomplete="off">

@@ -29,7 +29,7 @@ function normalise(def, origin) {
   def.category = def.category || 'Misc';
   def.label = def.label || def.type;
   def.origin = origin;
-  if (def.builtin) def.kind = def.type.startsWith('graph.') ? def.type.slice(6) : 'io';
+  if (def.builtin) def.kind = def.type === 'core.code' ? 'code' : def.type.startsWith('graph.') ? def.type.slice(6) : 'io';
   else if (def.subgraph) def.kind = 'subgraph';
   else if (def.cpp) def.kind = 'cpp';
   else def.kind = 'pure';

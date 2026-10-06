@@ -1,0 +1,48 @@
+{
+  "format": "fd-graph/1",
+  "name": "pulse_exciter",
+  "doc": "The 808 trigger-pulse exciter shared by the analog kick and snare: a short pulse whose height follows the accent, high-passed by a one-pole (pulse - lp(pulse)) with a little of the raw pulse mixed back in (dc).",
+  "export": {
+    "type": "drum.pulse_exciter",
+    "label": "Pulse Exciter",
+    "category": "Drum Blocks",
+    "doc": "808 trigger pulse -> one-pole high-pass + dc. out = (pulse - lp(pulse)) + pulse * dc; pulse = the raw pulse. Feed a resonator with it."
+  },
+  "nodes": {
+    "trig":     {"type": "graph.inlet", "props": {"name": "trig", "type": "trig", "order": 0}},
+    "accent":   {"type": "graph.inlet", "props": {"name": "accent", "default": 0.8, "order": 1}},
+    "duration": {"type": "graph.inlet", "props": {"name": "duration", "default": 0.001, "max": 0.01, "order": 2, "doc": "pulse length, seconds"}},
+    "decay":    {"type": "graph.inlet", "props": {"name": "decay", "default": 0.0002, "max": 0.01, "order": 3, "doc": "tail time constant, seconds"}},
+    "lp_coef":  {"type": "graph.inlet", "props": {"name": "lp_coef", "default": 0.75, "order": 4}},
+    "dc":       {"type": "graph.inlet", "props": {"name": "dc", "default": 0.044, "max": 0.2, "order": 5}},
+
+    "accent7":  {"type": "math.mul", "values": {"a": 7}},
+    "height":   {"type": "math.add", "values": {"a": 3}, "doc": "3 + 7 * accent"},
+    "pulse":    {"type": "plaits.trigger_pulse"},
+    "lp":       {"type": "filter.one_pole"},
+    "hp":       {"type": "math.sub"},
+    "dc_mix":   {"type": "math.mul"},
+    "sum":      {"type": "math.add"},
+
+    "out":       {"type": "graph.outlet", "props": {"name": "out", "order": 0}},
+    "pulse_out": {"type": "graph.outlet", "props": {"name": "pulse", "order": 1}}
+  },
+  "edges": [
+    ["accent.out", "accent7.b"],
+    ["accent7.out", "height.b"],
+    ["trig.out", "pulse.trig"],
+    ["height.out", "pulse.height"],
+    ["duration.out", "pulse.duration"],
+    ["decay.out", "pulse.decay"],
+    ["pulse.out", "lp.in"],
+    ["lp_coef.out", "lp.coef"],
+    ["pulse.out", "hp.a"],
+    ["lp.out", "hp.b"],
+    ["pulse.out", "dc_mix.a"],
+    ["dc.out", "dc_mix.b"],
+    ["hp.out", "sum.a"],
+    ["dc_mix.out", "sum.b"],
+    ["sum.out", "out.value"],
+    ["pulse.out", "pulse_out.value"]
+  ]
+}
