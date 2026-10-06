@@ -183,7 +183,6 @@ main { display: grid; grid-template-columns: 200px 1fr 330px; min-height: 0; }
 .ceHead .grow { flex: 1; }
 .ceHead button { padding: 1px 8px; font-size: 11px; }
 .ceBody { display: flex; max-height: 300px; min-height: 80px; overflow: hidden; }
-.ceGutterWrap { overflow: hidden; }
 .ceGutter { margin: 0; padding: 6px 6px 6px 8px; will-change: transform; color: #4d5466; text-align: right; user-select: none; overflow: hidden; min-width: 30px;
   font: 12px/1.5 ui-monospace, Consolas, monospace; border-right: 1px solid #23262e; }
 .ceGutter .ceErrLine { color: var(--err); font-weight: 700; }

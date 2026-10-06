@@ -274,7 +274,6 @@ const valueOf = (n) => {
 };
 
 function render() {
-  const g = S.graph;
   $('world').setAttribute('transform', `translate(${S.view.x},${S.view.y}) scale(${S.view.k})`);
   renderFrames();
   renderEdges();
@@ -412,7 +411,7 @@ function renderScopes() {
     const [ax, ay] = pinPos(S.graph.nodes[nid], port, 'out');
     return { source, anchorX: ax, anchorY: ay + 10 };
   });
-  layoutColumn(entries).forEach((e, k) => {
+  layoutColumn(entries).forEach((e) => {
     const grp = el('g', { class: `scope ${S.listen === e.source ? 'listening' : ''}`, transform: `translate(${colX},${e.y})` }, G);
     el('path', { class: 'scopeLead', d: `M${SCOPE_W},${SCOPE_H / 2} C${SCOPE_W + 40},${SCOPE_H / 2} ${e.anchorX - colX - 40},${e.anchorY - e.y} ${e.anchorX - colX},${e.anchorY - e.y}` }, grp);
     el('circle', { class: 'scopeAnchor', cx: e.anchorX - colX, cy: e.anchorY - e.y, r: 3.5 }, grp);
@@ -717,10 +716,8 @@ async function fireButton(n) {
   const ti = S.info.triggers.findIndex((t) => t.name === propOf(n, 'name'));
   if (ti < 0) return;
   ensureAudio();
-  const L = ['length 2', 'block 16', 'input sine 110'];
-  S.info.params.forEach((p, i) => L.push(`0 param ${i} ${S.values[p.name] ?? p.default}`));
-  L.push(`0 trig ${ti} 1`);
-  const r = await api('/api/preview', { graph: S.graph, score: L.join('\n') + '\n', probes: activeProbes() });
+  const L = ['length 2', 'block 16', 'input sine 110', ...paramScoreLines(), `0 trig ${ti} 1`];
+  const r = await api('/api/preview', { graph: S.graph, score: L.join('\n') + '\n', probes: probeList() });
   if (!r.ok) return log(`${r.error}\n${r.log || ''}`, 'err');
   const dec = decodeWav(r.wav);
   const src = S.audio.ctx.createBufferSource();
@@ -756,7 +753,6 @@ function toggleListen(source) {
   if (S.render && S.audio) restartAudio(); else if (S.audio && S.audio.playing) renderPreview();
 }
 
-const activeProbes = () => probeList();
 
 // ------------------------------------------------------------------ editing commands
 
@@ -1453,12 +1449,16 @@ function defaultPattern(ti) {
   return p;
 }
 
+// Every parameter at its preview value, at t = 0.
+function paramScoreLines() {
+  return S.info.params.map((p, i) => `0 param ${i} ${S.values[p.name] ?? p.default}`);
+}
+
 function buildScore() {
   const bpm = Math.max(40, Math.min(300, Number($('bpm').value) || 120));
   const stepSec = 60 / bpm / 4;
   const bars = 2;
-  const L = [`length ${(bars * STEPS * stepSec).toFixed(6)}`, 'block 16', 'input sine 110'];
-  S.info.params.forEach((p, i) => L.push(`0 param ${i} ${S.values[p.name] ?? p.default}`));
+  const L = [`length ${(bars * STEPS * stepSec).toFixed(6)}`, 'block 16', 'input sine 110', ...paramScoreLines()];
   S.info.triggers.forEach((t, ti) => {
     const pat = S.pattern[t.name] || [];
     for (let b = 0; b < bars; ++b) {
@@ -1484,7 +1484,7 @@ async function renderPreview() {
   rendering = true;
   $('previewStatus').textContent = 'rendering…';
   try {
-    const r = await api('/api/preview', { graph: S.graph, score: buildScore(), probes: activeProbes() });
+    const r = await api('/api/preview', { graph: S.graph, score: buildScore(), probes: probeList() });
     if (!r.ok) {
       $('previewStatus').textContent = 'failed';
       log(`${r.error}\n${r.log || ''}`, 'err');
