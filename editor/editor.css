@@ -12,6 +12,7 @@
   --control: #4fa3ff;
   --audio: #ff9b3d;
   --block: #b07cff;
+  --ui: #e599f7;
   --float: #d8dbe2;
   --trig: #ffd24f;
   --bool: #8ce99a;
@@ -289,3 +290,19 @@ main { display: grid; grid-template-columns: 200px 1fr 330px; min-height: 0; }
 .pubdot.t-trig { background: var(--trig); }
 .pubdot.t-bool { background: var(--bool); }
 .pubdot.t-int { background: var(--int); }
+/* ---- screen pages and virtual ui inputs */
+.screenBezel { fill: #050607; stroke: #3a4150; }
+canvas.screen { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.wbox { fill: transparent; stroke: transparent; cursor: move; }
+.wbox.show { stroke: color-mix(in srgb, var(--accent) 45%, transparent); stroke-dasharray: 2 2; }
+.wbox:hover { stroke: var(--accent); }
+.wbox.sel { stroke: var(--accent); stroke-dasharray: none; }
+.whandle { fill: var(--accent); cursor: nwse-resize; }
+.uiKey { cursor: pointer; }
+.uiKey rect { fill: #2a303c; stroke: #3a4150; }
+.uiKey path { fill: var(--text); pointer-events: none; }
+.uiKey:hover rect { stroke: var(--accent); }
+.uiKey:active rect { fill: var(--accent); }
+.node.r-ui rect.rateBar { fill: var(--ui); }
+.edge.r-ui { stroke: var(--ui); }
+.rate.ui { background: var(--ui); }

@@ -67,6 +67,25 @@ const hashOf = (graph) => crypto.createHash('sha1').update(JSON.stringify(graph)
 // Host builds are cached by graph content (positions stripped), so moving a
 // slider only re-renders.
 const hostCache = new Map();
+// Screen frames for the editor: per page the distinct frames (two pixels
+// per byte, base64) and, per frame, which of them shows.
+function packScreens(fr) {
+  return { fps: fr.fps, pages: fr.pages.map((p) => {
+    const frames = [], seq = [];
+    let last = null;
+    for (const f of p.frames) {
+      if (f !== last) {
+        const packed = Buffer.alloc(f.length >> 1);
+        for (let i = 0; i < packed.length; ++i) packed[i] = (f[2 * i] << 4) | (f[2 * i + 1] & 15);
+        frames.push(packed.toString('base64'));
+        last = f;
+      }
+      seq.push(frames.length - 1);
+    }
+    return { w: p.w, h: p.h, frames, seq };
+  }) };
+}
+
 function hostBuild(graph, lib) {
   const g = JSON.parse(JSON.stringify(graph));
   // Editor-only data (layout, frames, probe list) does not change the build.
@@ -125,10 +144,12 @@ async function api(req, res, url) {
     if (!b.ok) return send(res, 200, { ok: false, error: 'host build failed', log: b.log });
     const t1 = Date.now();
     const wav = path.join(path.dirname(b.exe), `render_${process.pid}.wav`);
-    const r = host.render(b.exe, String(body.score || 'length 2\n'), wav);
+    const framesFile = info.pages.length ? wav.replace(/\.wav$/, '.frames') : null;
+    const r = host.render(b.exe, String(body.score || 'length 2\n'), wav, framesFile);
     if (!r.ok) return send(res, 200, { ok: false, error: 'render failed', log: r.log });
     const data = fs.readFileSync(wav).toString('base64');
-    return send(res, 200, { ok: true, info, wav: data, buildMs: t1 - t0, renderMs: Date.now() - t1 });
+    return send(res, 200, { ok: true, info, wav: data, screens: framesFile ? packScreens(host.readFrames(framesFile)) : null,
+      buildMs: t1 - t0, renderMs: Date.now() - t1 });
   }
   if (route === '/api/build' || route === '/api/flash') {
     const rt = resolveTarget(String(body.target || ''));

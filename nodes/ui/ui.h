@@ -20,6 +20,7 @@
   "doc": "One screen page. It shows while index == show_on (index usually comes from a UI State). Widgets name this node in their page prop and are drawn on it in their order. The editor shows a live preview of every page.",
   "cpp": "fd::nodes::UiPage",
   "page": true,
+  "widget": "page",
   "props": {
     "title": {"type": "string", "default": ""},
     "show_on": {"type": "int", "default": 0},

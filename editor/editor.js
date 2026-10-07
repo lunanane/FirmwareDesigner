@@ -16,7 +16,7 @@ import { FUNCS } from '/shared/expr_lang.mjs';
 import { createCodeEditor, tokens } from './code_editor.js';
 import { layoutRows, boxDistance, TYPE_SYMBOL, ROW_H } from './labels.js';
 import { SCOPE_W, SCOPE_H, summarize, layoutColumn, wavePath } from './probes.js';
-import { WIDGET_SIZE, CV_CHIPS, DIVISIONS, drawWidget, dragValue, fmt as fmtWidget, fmtCv, noteName } from './widgets.js';
+import { WIDGET_SIZE, CV_CHIPS, DIVISIONS, PAGE_PAD, PAGE_HEAD, SCREEN_PX, drawWidget, dragValue, fmt as fmtWidget, fmtCv, noteName, pageSize } from './widgets.js';
 import { simulateStimulus } from '/shared/stimulus.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -50,6 +50,8 @@ const S = {
   listen: null,       // probed source currently played instead of the outputs
   render: null,       // last preview render {data, channels, sr, probes, outChannels}
   probeData: {},      // source -> waveform summary
+  screens: null,      // screen frames of the last preview render
+  uiEvents: [],       // virtual encoder / button events (screen preview)
   pressed: null,      // button widget being held
   codeEditor: null,   // {id, editor}
 };
@@ -110,6 +112,7 @@ function titleOf(n) {
 
 function nodeWidth(n) {
   const wk = widgetOf(n);
+  if (wk === 'page') return pageSize(propOf(n, 'screen'))[0];
   if (wk) return WIDGET_SIZE[wk][0];
   const pins = Math.max(ins(n).length, outs(n).length);
   const pinSpan = PIN_PAD * 2 + Math.max(0, pins - 1) * PIN_STEP + PIN_W;
@@ -120,6 +123,7 @@ function nodeWidth(n) {
 
 function nodeH(n) {
   const wk = widgetOf(n);
+  if (wk === 'page') return pageSize(propOf(n, 'screen'))[1];
   if (wk) return WIDGET_SIZE[wk][1];
   return isCode(n) ? 16 + codeLines(n).length * CODE_LINE_H : NODE_H;
 }
@@ -373,9 +377,11 @@ function renderNodes() {
       drawWidget(el, grp, wk, { w, h, value: valueOf(n), min: Number(propOf(n, 'min') ?? 0), max: Number(propOf(n, 'max') ?? 1),
         decimals: propOf(n, 'decimals'), unit: propOf(n, 'unit'), name: propOf(n, 'name'), pressed: S.pressed === id,
         ...(wk === 'cv' ? { id, mode: propOf(n, 'mode'), sim: propOf(n, 'sim'), rate: Number(propOf(n, 'sim_rate')), bpm: previewBpm(),
-          sum: cvSignal(id, n)?.sum, dragText: S.cvDrag?.id === id ? S.cvDrag.text : '' } : {}) });
-      // CV Ins are not dragged like knobs: their body moves the node.
-      if (wk !== 'cv') el('rect', { class: 'widgetHit', x: 4, y: 6, width: w - 8, height: h - 12, 'data-widget': id }, grp);
+          sum: cvSignal(id, n)?.sum, dragText: S.cvDrag?.id === id ? S.cvDrag.text : '' } : {}),
+        ...(wk === 'page' ? pageExtra(id, n) : {}),
+        ...(wk === 'uienc' || wk === 'uibtn' ? { id, count: S.uiEvents.filter((e) => e.id === id).length } : {}) });
+      // These have their own controls: their body moves the node.
+      if (!['cv', 'page', 'uienc', 'uibtn'].includes(wk)) el('rect', { class: 'widgetHit', x: 4, y: 6, width: w - 8, height: h - 12, 'data-widget': id }, grp);
     } else if (isCode(n)) {
       tokens(codeLines(n).join('\n')).forEach((line, k) => {
         const t = el('text', { class: 'codeText', x: 10, y: 19 + k * CODE_LINE_H }, grp);
@@ -397,6 +403,124 @@ function renderNodes() {
       });
     }
   }
+  paintScreens(S.audio?.playing && S.audio.dur ? ((S.audio.ctx.currentTime - S.audio.t0) % S.audio.dur) / S.audio.dur : undefined);
+}
+
+// ---- Screen pages: live frames from the preview, widget boxes, virtual
+// encoders / buttons
+
+// The widget nodes drawn on page `id` (their page prop, or the only page).
+function widgetsOn(id) {
+  const pages = Object.entries(S.graph.nodes).filter(([, n]) => widgetOf(n) === 'page').map(([k]) => k);
+  return Object.entries(S.graph.nodes).filter(([, n]) => defOf(n)?.widgetProps &&
+    (propOf(n, 'page') ? propOf(n, 'page') === id : pages.length === 1 && pages[0] === id));
+}
+
+function pageExtra(id, n) {
+  const editing = S.sel.has(id) || widgetsOn(id).some(([k]) => S.sel.has(k));
+  const boxes = widgetsOn(id).map(([k, wn]) => ({ id: k, sel: S.sel.has(k),
+    x: Number(propOf(wn, 'x')), y: Number(propOf(wn, 'y')), w: Number(propOf(wn, 'w')), h: Number(propOf(wn, 'h')) }));
+  const k = S.info?.pages?.findIndex((p) => p.id === id) ?? -1;
+  const hint = k < 0 ? '' : !S.screens ? 'rendering…' : '';
+  return { id, name: propOf(n, 'title') || id, screen: propOf(n, 'screen'), showOn: propOf(n, 'show_on'), boxes, hint, editing };
+}
+
+// Frame k of a page as grey levels (decoded once per frame of each render;
+// the cache is cleared when a new render arrives).
+const frameCache = new Map();
+function screenFrame(pageIdx, k) {
+  const p = S.screens?.pages?.[pageIdx];
+  if (!p || !p.frames.length) return null;
+  const f = p.seq[Math.max(0, Math.min(p.seq.length - 1, k))];
+  const key = `${pageIdx}:${f}`;
+  if (!frameCache.has(key)) {
+    const bin = atob(p.frames[f]);
+    const px = new Uint8Array(p.w * p.h);
+    for (let i = 0; i < bin.length; ++i) {
+      const b = bin.charCodeAt(i);
+      px[2 * i] = b >> 4;
+      px[2 * i + 1] = b & 15;
+    }
+    frameCache.set(key, px);
+  }
+  return { px: frameCache.get(key), w: p.w, h: p.h, frames: p.seq.length };
+}
+
+// Which frame shows: the playhead's while playing, otherwise the first frame
+// after every recorded turn / press has been applied.
+function screenFrameIndex(frames, u) {
+  if (u !== undefined) return Math.floor(u * frames);
+  return Math.min(frames - 1, uiEventSlots() + 1);
+}
+
+const OLED = Array.from({ length: 16 }, (_, l) => [Math.round(10 + l * 15.3), Math.round(10 + l * 14.6), Math.round(14 + l * 12.8)]);
+function paintScreens(u) {
+  for (const cv of $('nodes').querySelectorAll('canvas[data-screen]')) {
+    const k = S.info?.pages?.findIndex((p) => p.id === cv.dataset.screen) ?? -1;
+    const fr = k >= 0 ? screenFrame(k, 0) : null;
+    if (!fr) continue;
+    const f = screenFrame(k, screenFrameIndex(fr.frames, u));
+    if (cv._px === f.px) continue;   // unchanged since the last paint
+    cv._px = f.px;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(f.w, f.h);
+    for (let i = 0; i < f.px.length; ++i) {
+      const [r, g, b] = OLED[f.px[i]];
+      img.data[4 * i] = r; img.data[4 * i + 1] = g; img.data[4 * i + 2] = b; img.data[4 * i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+}
+
+// Virtual encoder turns / presses, replayed from the start of every preview
+// render: one per screen frame, consecutive turns of one encoder merged.
+const UI_FPS = 15;
+function addUiEvent(id, act) {
+  const ev = act === 'press' ? { id, kind: 'press' } : { id, kind: 'turn', v: Number(act.split(':')[1]) };
+  const last = S.uiEvents[S.uiEvents.length - 1];
+  if (ev.kind === 'turn' && last && last.kind === 'turn' && last.id === id) last.v += ev.v;
+  else S.uiEvents.push(ev);
+  render();
+  renderPreview();
+}
+const uiEventSlots = () => S.uiEvents.reduce((n, e) => n + (e.kind === 'press' ? 2 : 1), 0);
+function uiScoreLines() {
+  const L = [`fps ${UI_FPS}`];
+  const idx = (id) => (S.info?.uiInputs || []).findIndex((u) => u.id === id);
+  let slot = 0;
+  for (const e of S.uiEvents) {
+    const k = idx(e.id);
+    if (k < 0) continue;
+    const t = (s) => (s / UI_FPS).toFixed(6);
+    if (e.kind === 'turn') L.push(`${t(slot++)} turn ${k} ${e.v}`);
+    else { L.push(`${t(slot++)} press ${k} 1`, `${t(slot++)} press ${k} 0`); }
+  }
+  return L;
+}
+
+// Dragging a widget's box inside its page preview edits its x / y (or w / h).
+function wboxDown(ev, t) {
+  const id = t.dataset.wbox || t.dataset.whandle, n = S.graph.nodes[id];
+  S.sel = new Set([id]);
+  drag = { kind: 'wbox', id, resize: !!t.dataset.whandle, sx: ev.clientX, sy: ev.clientY, moved: false,
+    orig: ['x', 'y', 'w', 'h'].map((k) => Number(propOf(n, k))), page: t.dataset.page };
+  svg.setPointerCapture(ev.pointerId);
+  render();
+  inspect();
+}
+function wboxDrag(ev) {
+  const n = S.graph.nodes[drag.id];
+  const dx = Math.round((ev.clientX - drag.sx) / S.view.k), dy = Math.round((ev.clientY - drag.sy) / S.view.k);
+  if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 1) return;
+  if (!drag.moved) { snapshot(); drag.moved = true; }
+  const [sw, sh] = SCREEN_PX[propOf(S.graph.nodes[drag.page], 'screen')] || SCREEN_PX.nt_256x64;
+  const [x, y, w, h] = drag.orig;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const props = drag.resize ? { w: clamp(w + dx, 4, sw - x), h: clamp(h + dy, 4, sh - y) }
+    : { x: clamp(x + dx, 0, sw - w), y: clamp(y + dy, 0, sh - h) };
+  n.props = { ...(n.props || {}), ...props };
+  setStatus(`${drag.id}: ${drag.resize ? `${props.w} x ${props.h}` : `x ${props.x}, y ${props.y}`}`, '');
+  render();
 }
 
 // Pin names of the hovered node, fanned out so none overlap.
@@ -512,6 +636,9 @@ svg.addEventListener('pointerdown', (ev) => {
   const node = t.closest('[data-node]');
   const cv = t.closest('[data-cv]');
   if (cv) return cvPointerDown(ev, cv);
+  const key = t.closest('[data-ui]');
+  if (key) return addUiEvent(key.dataset.id, key.dataset.ui);
+  if (t.dataset.wbox || t.dataset.whandle) return wboxDown(ev, t);
   if (pin) {
     const [id, port] = splitEnd(pin.dataset.pin);
     const dir = pin.dataset.dir;
@@ -640,6 +767,8 @@ svg.addEventListener('pointermove', (ev) => {
     setWidgetValue(n, dragValue(drag.wk, drag.startValue, ev.clientY - drag.sy, lo, hi, ev.shiftKey, wx - n.pos[0], nodeWidth(n)));
   } else if (drag.kind === 'cvWave') {
     cvWaveDrag(ev);
+  } else if (drag.kind === 'wbox') {
+    wboxDrag(ev);
   } else if (drag.kind === 'wire') {
     const n = S.graph.nodes[drag.from[0]];
     const [px, py] = pinPos(n, drag.from[1], drag.dir);
@@ -672,6 +801,8 @@ svg.addEventListener('pointerup', (ev) => {
     const n = S.graph.nodes[d.id];
     if (d.wk === 'toggle' && !d.moved) setWidgetValue(n, valueOf(n) >= 0.5 ? 0 : 1);
     commitWidget(n);
+  } else if (d.kind === 'wbox') {
+    changed({ recompile: d.moved });
   } else if (d.kind === 'cvWave') {
     S.cvDrag = null;
     if (!d.moved) S.sel = new Set([d.id]);
@@ -1488,6 +1619,19 @@ function inspectNode(box, id) {
       }));
     }
   }
+  if (d.role === 'uiin' || d.page) {
+    // The screen preview replays the recorded turns / presses.
+    const bar = document.createElement('div');
+    bar.className = 'btnRow';
+    bar.insertAdjacentHTML('beforeend', `<small>screen preview: ${S.uiEvents.length} recorded turns / presses</small>`);
+    button(bar, 'Reset', 'Forget every turn / press: the screen starts from its initial state', () => {
+      S.uiEvents = [];
+      render();
+      inspect();
+      renderPreview();
+    });
+    box.appendChild(bar);
+  }
   if (d.role === 'cv') {
     // Test-signal rate from the preview tempo.
     const bpm = previewBpm();
@@ -1620,7 +1764,7 @@ async function doCompile() {
     const st = r.info.stats;
     setStatus(`compiled: ${st.liveNodes} nodes, ${st.audioItems} audio-rate items in ${st.sampleLoops} loop(s)`, 'ok');
     syncPreviewControls();
-    if ($('autoRender').checked && S.audio && S.audio.playing) renderPreview();
+    if (($('autoRender').checked && S.audio && S.audio.playing) || r.info.pages?.length) renderPreview();
   } else {
     S.info = null;
     S.error = r.error;
@@ -1699,7 +1843,7 @@ function buildScore() {
   const bpm = previewBpm();
   const stepSec = 60 / bpm / 4;
   const bars = PREVIEW_BARS;
-  const L = [`length ${previewSeconds().toFixed(6)}`, 'block 16', 'input sine 110', ...paramScoreLines()];
+  const L = [`length ${previewSeconds().toFixed(6)}`, 'block 16', 'input sine 110', ...paramScoreLines(), ...uiScoreLines()];
   S.info.triggers.forEach((t, ti) => {
     const pat = S.pattern[t.name] || [];
     for (let b = 0; b < bars; ++b) {
@@ -1733,6 +1877,11 @@ async function renderPreview() {
     }
     $('previewStatus').textContent = `build ${r.buildMs} ms · render ${r.renderMs} ms`;
     S.render = { ...decodeWav(r.wav), probes: r.info.probes || [], outChannels: r.info.outChannels ?? r.info.audioOut };
+    S.screens = r.screens || null;
+    frameCache.clear();
+    S.info.pages = r.info.pages;
+    S.info.uiInputs = r.info.uiInputs;
+    if (S.screens) render();
     S.probeData = {};
     for (const p of S.render.probes) S.probeData[p.source] = summarize(S.render.data, S.render.channels, p.channel);
     restartAudio();
@@ -1804,6 +1953,7 @@ function animatePlayheads() {
       ph.setAttribute('x1', x);
       ph.setAttribute('x2', x);
     }
+    paintScreens(u);
     // CV Ins: the voltage the patch reads right now.
     for (const t of $('world').querySelectorAll('[data-cv-live]')) {
       const id = t.dataset.cvLive, sig = cvCache.get(id), n = S.graph.nodes[id];
@@ -1895,6 +2045,8 @@ function resetGraphState() {
   S.listen = null;
   S.render = null;
   S.probeData = {};
+  S.screens = null;
+  S.uiEvents = [];
 }
 
 function loadGraph(g, rel) {

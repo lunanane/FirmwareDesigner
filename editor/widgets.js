@@ -9,7 +9,18 @@ export const WIDGET_SIZE = {
   slider: [168, 50],
   toggle: [104, 36],
   button: [104, 40],
+  uienc: [136, 40],
+  uibtn: [104, 40],
+  page: [272, 96],     // per screen: see pageSize()
 };
+
+// Screen pages draw their screen 1:1 below an 18 px header.
+export const SCREEN_PX = { nt_256x64: [256, 64], oled_128x128: [128, 128], oled_128x64: [128, 64] };
+export const PAGE_PAD = 8, PAGE_HEAD = 20;
+export function pageSize(screen) {
+  const [w, h] = SCREEN_PX[screen] || SCREEN_PX.nt_256x64;
+  return [w + 2 * PAGE_PAD, h + PAGE_HEAD + PAGE_PAD];
+}
 
 const TAU = Math.PI * 2;
 const ARC0 = Math.PI * 0.75, ARC = Math.PI * 1.5;   // knob sweep: 7:30 -> 4:30
@@ -18,6 +29,33 @@ const polar = (cx, cy, r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
 function arc(cx, cy, r, a0, a1) {
   const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1);
   return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+}
+
+// ---- Screen page: the live screen, its widgets' boxes (drag to move,
+// corner to resize)
+
+// {w, h, id, name (title), screen, showOn, boxes: [{id, x, y, w, h, sel}], hint}
+function drawPage(el, g, { w, h, id, name, screen, showOn, boxes = [], hint, editing }) {
+  const [sw, sh] = SCREEN_PX[screen] || SCREEN_PX.nt_256x64;
+  el('text', { class: 'wName', x: 8, y: 14 }, g).textContent = `${name || 'page'}`;
+  el('text', { class: 'wValue', x: w - 8, y: 14, 'text-anchor': 'end' }, g).textContent = `shows on ${showOn ?? 0}`;
+  const x0 = PAGE_PAD, y0 = PAGE_HEAD;
+  el('rect', { class: 'screenBezel', x: x0 - 2, y: y0 - 2, width: sw + 4, height: sh + 4, rx: 2 }, g);
+  const fo = el('foreignObject', { x: x0, y: y0, width: sw, height: sh }, g);
+  const cv = document.createElement('canvas');
+  cv.width = sw;
+  cv.height = sh;
+  cv.className = 'screen';
+  cv.dataset.screen = id;
+  fo.appendChild(cv);
+  if (hint) el('text', { class: 'cvAxis', x: x0 + sw / 2, y: y0 + sh / 2 + 3, 'text-anchor': 'middle' }, g).textContent = hint;
+  // Widget boxes, in screen pixels.
+  for (const b of boxes) {
+    const r = el('rect', { class: `wbox${b.sel ? ' sel' : ''}${editing ? ' show' : ''}`, x: x0 + b.x, y: y0 + b.y, width: b.w, height: b.h,
+      'data-wbox': b.id, 'data-page': id }, g);
+    el('title', {}, r).textContent = `${b.id}: drag to move, corner to resize`;
+    if (b.sel) el('rect', { class: 'whandle', x: x0 + b.x + b.w - 3, y: y0 + b.y + b.h - 3, width: 6, height: 6, 'data-whandle': b.id, 'data-page': id }, g);
+  }
 }
 
 // ---- CV In: a jack with a test-signal generator for the preview
@@ -189,6 +227,22 @@ export function drawWidget(el, g, kind, { w, h, value, min, max, decimals, unit,
     el('circle', { class: 'wSwitchKnob', cx: on ? w - 18.5 : w - 31.5, cy: 17.5, r: 6.5 }, g);
   } else if (kind === 'cv') {
     drawCv(el, g, { w, h, ...extra });
+  } else if (kind === 'page') {
+    drawPage(el, g, { w, h, name, ...extra });
+  } else if (kind === 'uienc' || kind === 'uibtn') {
+    // Virtual encoder / button: turns and presses go to the screen preview.
+    // icons as paths (12 x 12, centred in the key)
+    const ICON = { left: 'M8,1L2,6L8,11Z', right: 'M4,1L10,6L4,11Z', press: 'M6,2.5A3.5,3.5 0 1 1 5.99,2.5Z' };
+    const keys = kind === 'uienc' ? [['turn:-1', 'left', 'turn left'], ['press', 'press', 'click'], ['turn:1', 'right', 'turn right']]
+      : [['press', 'press', 'press']];
+    keys.forEach(([act, icon, tip], k) => {
+      const kx = w - 8 - (keys.length - k) * 26;
+      const b = el('g', { class: 'uiKey', 'data-ui': act, 'data-id': extra.id }, g);
+      el('title', {}, b).textContent = `${tip} (the screen preview replays every turn / press from the start)`;
+      el('rect', { x: kx, y: 8, width: 24, height: 22, rx: 4 }, b);
+      el('path', { d: ICON[icon], transform: `translate(${kx + 6},${13})` }, b);
+    });
+    if (extra.count) el('text', { class: 'cvAxis', x: 8, y: h - 6 }, g).textContent = `${extra.count} events`;
   } else if (kind === 'button') {
     el('rect', { class: pressed ? 'wPadOn' : 'wPad', x: w - 44, y: 7, width: 36, height: 26, rx: 5 }, g);
   }

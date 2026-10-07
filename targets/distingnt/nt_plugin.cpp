@@ -9,12 +9,24 @@
 //             the block is split at the edge. MIDI note-on from C1 (36)
 //             upwards fires trigger 0, 1, ... with velocity / 127.
 // Memory:     Patch (hot DSP state) in DTC, the algorithm struct in SRAM.
+// Screen:     with Screen Pages, draw() runs Patch::ui() into a 256x64
+//             canvas and packs it into NT_screen (nibble order: see
+//             FD_NT_SCREEN_LOW_FIRST, not yet verified on hardware). UI
+//             encoders are the left / right encoders (turn + push), UI
+//             buttons the front buttons 1..4, in node order.
 
 #include <new>
 #include <string.h>
 #include <distingnt/api.h>
 
+#include "fd/canvas.h"
+
 typedef FD_PATCH_NS::Patch Patch;
+
+// 1: the left pixel of each NT_screen byte is the low nibble.
+#ifndef FD_NT_SCREEN_LOW_FIRST
+#define FD_NT_SCREEN_LOW_FIRST 0
+#endif
 
 namespace {
 
@@ -22,8 +34,17 @@ constexpr float kTrigOnVolts = 1.0f;
 constexpr float kTrigOffVolts = 0.5f;
 constexpr int kMidiFirstNote = 36;
 
+constexpr int kScreenW = 256, kScreenH = 64;
+constexpr bool kHasScreen = Patch::kNumPages > 0;
+constexpr int kUiN = Patch::kNumUiInputs > 0 ? Patch::kNumUiInputs : 1;
+
 struct FdAlgorithm : public _NT_algorithm {
   Patch* patch;
+  uint8_t screen[kHasScreen ? kScreenW * kScreenH : 1];
+  fd::Canvas canvas;
+  fd::Canvas* pages[Patch::kNumPages > 0 ? Patch::kNumPages : 1];
+  uint32_t uiControl[kUiN];   // the _NT_controls bit for each UI input's press
+  int uiEncoder[kUiN];        // 0 / 1: which encoder turns it, -1: none
   bool trigHigh[Patch::kNumTriggers > 0 ? Patch::kNumTriggers : 1];
   volatile bool midiTrig[Patch::kNumTriggers > 0 ? Patch::kNumTriggers : 1];
   float midiVel[Patch::kNumTriggers > 0 ? Patch::kNumTriggers : 1];
@@ -61,6 +82,27 @@ _NT_algorithm* construct(const _NT_algorithmMemoryPtrs& ptrs, const _NT_algorith
     alg->trigHigh[i] = false;
     alg->midiTrig[i] = false;
     alg->midiVel[i] = 0.0f;
+  }
+  // Screen: pages sized for the NT draw on the NT screen.
+  alg->canvas = fd::Canvas{alg->screen, kScreenW, kScreenH};
+  for (int k = 0; k < Patch::kNumPages; ++k) {
+    const bool fits = Patch::kPages[k].w == kScreenW && Patch::kPages[k].h == kScreenH;
+    alg->pages[k] = fits ? &alg->canvas : nullptr;
+  }
+  // UI inputs: encoders take the left, then the right encoder; buttons the
+  // front buttons 1..4.
+  int encoders = 0, buttons = 0;
+  static const uint32_t kButtons[4] = {kNT_button1, kNT_button2, kNT_button3, kNT_button4};
+  for (int k = 0; k < Patch::kNumUiInputs; ++k) {
+    alg->uiEncoder[k] = -1;
+    alg->uiControl[k] = 0;
+    if (Patch::kUiInputs[k].kind == 0 && encoders < 2) {
+      alg->uiEncoder[k] = encoders;
+      alg->uiControl[k] = encoders == 0 ? kNT_encoderButtonL : kNT_encoderButtonR;
+      ++encoders;
+    } else if (Patch::kUiInputs[k].kind == 1 && buttons < 4) {
+      alg->uiControl[k] = kButtons[buttons++];
+    }
   }
   int np = 0;
   if (Patch::kNumParams > 0) {
@@ -163,6 +205,34 @@ void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
   }
 }
 
+bool draw(_NT_algorithm* self) {
+  if (!kHasScreen) return false;
+  FdAlgorithm* a = static_cast<FdAlgorithm*>(self);
+  a->canvas.clear();
+  a->patch->ui(a->pages);
+  fd::PackNibbles(a->canvas, NT_screen, FD_NT_SCREEN_LOW_FIRST != 0);
+  return true;  // the screen is ours: no standard parameter line
+}
+
+uint32_t hasCustomUi(_NT_algorithm* self) {
+  FdAlgorithm* a = static_cast<FdAlgorithm*>(self);
+  uint32_t mask = 0;
+  for (int k = 0; k < Patch::kNumUiInputs; ++k) {
+    mask |= a->uiControl[k];
+    if (a->uiEncoder[k] >= 0) mask |= a->uiEncoder[k] == 0 ? kNT_encoderL : kNT_encoderR;
+  }
+  return mask;
+}
+
+void customUi(_NT_algorithm* self, const _NT_uiData& data) {
+  FdAlgorithm* a = static_cast<FdAlgorithm*>(self);
+  for (int k = 0; k < Patch::kNumUiInputs; ++k) {
+    if (a->uiEncoder[k] >= 0 && data.encoders[a->uiEncoder[k]]) a->patch->uiTurn(k, data.encoders[a->uiEncoder[k]]);
+    const uint32_t bit = a->uiControl[k];
+    if (bit && (data.controls & bit) != (data.lastButtons & bit)) a->patch->uiPress(k, (data.controls & bit) != 0);
+  }
+}
+
 void midiMessage(_NT_algorithm* self, uint8_t b0, uint8_t b1, uint8_t b2) {
   FdAlgorithm* a = static_cast<FdAlgorithm*>(self);
   if ((b0 & 0xF0) == 0x90 && b2 > 0) {
@@ -186,10 +256,12 @@ const _NT_factory factory = {
   .construct = construct,
   .parameterChanged = parameterChanged,
   .step = step,
-  .draw = NULL,
+  .draw = kHasScreen ? draw : NULL,
   .midiRealtime = NULL,
   .midiMessage = midiMessage,
   .tags = FD_NT_TAGS,
+  .hasCustomUi = Patch::kNumUiInputs > 0 ? hasCustomUi : NULL,
+  .customUi = Patch::kNumUiInputs > 0 ? customUi : NULL,
 };
 
 }  // namespace
