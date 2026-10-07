@@ -195,6 +195,36 @@ const loopOf = (src) => src.slice(src.indexOf('for (int i = 0; i < n; ++i)'));
     src && /v_a__m_out = \(v_a__s_out \* v_sh_out\)/.test(src) && /v_b__m_out = \(v_b__s_out \* v_sh_out\)/.test(src), err3 || src);
 }
 
+// Screen UI: ui-rate logic runs in Patch::ui(); values cross to process()
+// through registers (triggers latched), audio is never sampled at frame
+// rate; widgets draw on their page.
+{
+  const g = graph({
+    enc: { type: 'ui.encoder', props: { name: 'E' } },
+    st: { type: 'ui.state', props: { count: 4 } },
+    adj: { type: 'ui.adjust', props: { min: 0, max: 1, default: 0.5, step: 0.1 } },
+    pg: { type: 'ui.page', props: { title: 'P' } },
+    val: { type: 'ui.value', props: { label: 'V' } },
+    sc: { type: 'ui.scope' },
+    nz: { type: 'noise.white' }, gain: { type: 'math.mul' }, o: { type: 'io.audio_out' },
+  }, [['enc.delta', 'st.delta'], ['st.index', 'pg.index'], ['enc.delta', 'adj.delta'], ['adj.value', 'gain.b'],
+    ['nz.out', 'gain.a'], ['gain.out', 'o.in'], ['gain.out', 'sc.in'], ['adj.value', 'val.value']]);
+  const { r, err } = tryCompile(g);
+  const ui = r && r.source.slice(r.source.indexOf('void Patch::ui('));
+  const proc = r && r.source.slice(r.source.indexOf('void Patch::process('), r.source.indexOf('void Patch::ui('));
+  check('ui graph compiles', !!r, err);
+  check('ui logic runs in ui(), not process()', r && /n_st\.tick\(/.test(ui) && !/n_st\.tick\(/.test(proc) && /n_adj\.tick\(/.test(ui));
+  check('a ui value crosses to the audio side through a register', r && /r_adj_value = v_adj_value;/.test(ui) &&
+    /const float q_adj_value = r_adj_value;/.test(proc) && /v_gain_out = \(v_nz_out \* q_adj_value\)/.test(proc), proc);
+  check('widgets draw inside their page block', r && /if \(pages\[0\] && \(allPages \|\| v_pg_active\)\) \{[\s\S]*n_pg\.frame\(c, "P"\)[\s\S]*n_val\.draw\(c,[\s\S]*n_sc\.draw\(c,/.test(ui), ui);
+  check('the scope captures at audio rate', r && /n_sc\.capture\(v_gain_out/.test(proc));
+  check('rates on screen: ui for the logic', r && r.info.nodeRates.st === 'ui' && r.info.nodeRates.gain === 'audio', r && JSON.stringify(r.info.nodeRates));
+  check('pages and ui inputs are in the interface', r && r.info.pages.length === 1 && r.info.uiInputs[0].name === 'E' &&
+    /kNumPages = 1/.test(r.header) && /kNumUiInputs = 1/.test(r.header));
+  const e = tryCompile(graph({ a: { type: 'ui.page' }, b: { type: 'ui.page' }, v: { type: 'ui.value' } }, [])).err;
+  check('a widget without a page among several is reported', e && /widget v: set its page/.test(e), e);
+}
+
 // Editor preview: auditioning a library graph keeps its node ids; probes
 // become extra channels after the patch outputs, unknown sources are skipped.
 {

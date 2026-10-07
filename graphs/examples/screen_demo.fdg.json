@@ -1,0 +1,70 @@
+{
+  "format": "fd-graph/1",
+  "name": "screen_demo",
+  "label": "FD Screen Demo",
+  "doc": "A Plaits kick with a two-page screen UI. The left encoder flips pages (KICK / SCOPE). On KICK, clicking the right encoder moves the focus between three knobs and turning it edits the focused one (UI Route by focus index). The SCOPE page shows the kick's output and its decay.",
+  "targets": {
+    "distingnt": {
+      "guid": "FdSc"
+    }
+  },
+  "nodes": {
+    "encL": { "type": "ui.encoder", "props": { "name": "Left" }, "pos": [40, 32] },
+    "encR": { "type": "ui.encoder", "props": { "name": "Right" }, "pos": [264, 32] },
+    "pages": { "type": "ui.state", "props": { "count": 2 }, "pos": [40, 104] },
+    "focus": { "type": "ui.state", "props": { "count": 3 }, "pos": [264, 104] },
+    "route": { "type": "ui.route", "props": { "mode": "zero" }, "pos": [264, 168] },
+    "isFocus": {
+      "type": "core.code",
+      "props": { "code": "out pitch = index == 0\nout decay = index == 1\nout tone = index == 2" },
+      "pos": [488, 104]
+    },
+    "kickPage": { "type": "ui.page", "props": { "title": "KICK", "show_on": 0 }, "pos": [40, 232] },
+    "scopePage": { "type": "ui.page", "props": { "title": "SCOPE", "show_on": 1 }, "pos": [40, 296] },
+    "adjPitch": { "type": "ui.adjust", "props": { "min": 30, "max": 120, "default": 50, "step": 1 }, "pos": [264, 232] },
+    "adjDecay": { "type": "ui.adjust", "props": { "min": 0, "max": 1, "default": 0.5, "step": 0.02 }, "pos": [392, 232] },
+    "adjTone": { "type": "ui.adjust", "props": { "min": 0, "max": 1, "default": 0.4, "step": 0.02 }, "pos": [520, 232] },
+    "kPitch": { "type": "ui.knob", "props": { "page": "kickPage", "x": 16, "y": 12, "w": 44, "h": 48, "label": "PITCH", "min": 30, "max": 120, "decimals": 0 }, "pos": [264, 312] },
+    "kDecay": { "type": "ui.knob", "props": { "page": "kickPage", "x": 76, "y": 12, "w": 44, "h": 48, "label": "DECAY", "min": 0, "max": 1, "decimals": 2 }, "pos": [392, 312] },
+    "kTone": { "type": "ui.knob", "props": { "page": "kickPage", "x": 136, "y": 12, "w": 44, "h": 48, "label": "TONE", "min": 0, "max": 1, "decimals": 2 }, "pos": [520, 312] },
+    "hint": { "type": "ui.text", "props": { "page": "kickPage", "x": 196, "y": 1, "w": 58, "h": 7, "text": "1/2", "align": "right", "level": 6 }, "pos": [648, 312] },
+    "scope": { "type": "ui.scope", "props": { "page": "scopePage", "x": 2, "y": 12, "w": 180, "h": 50, "range": 1.5, "window_ms": 500 }, "pos": [40, 520] },
+    "decayVal": { "type": "ui.value", "props": { "page": "scopePage", "x": 192, "y": 14, "w": 60, "h": 26, "label": "DECAY", "decimals": 2 }, "pos": [264, 520] },
+    "clock": { "type": "io.cv_in", "props": { "name": "Clock", "mode": "gate", "sim": "clock", "sim_rate": 2, "sim_level": 5 }, "pos": [648, 32] },
+    "hit": { "type": "cv.gate_to_trig", "pos": [648, 160] },
+    "hz": { "type": "math.hz_to_f0", "pos": [264, 400] },
+    "kick": { "type": "plaits.analog_bass_drum", "values": { "attack_fm": 0.4, "self_fm": 0.3 }, "pos": [264, 448] },
+    "out": { "type": "io.audio_out", "props": { "channel": 0 }, "pos": [264, 600] }
+  },
+  "edges": [
+    ["encL.delta", "pages.delta"],
+    ["encR.click", "focus.next"],
+    ["encR.delta", "route.in"],
+    ["focus.index", "route.index"],
+    ["focus.index", "isFocus.index"],
+    ["pages.index", "kickPage.index"],
+    ["pages.index", "scopePage.index"],
+    ["route.out0", "adjPitch.delta"],
+    ["route.out1", "adjDecay.delta"],
+    ["route.out2", "adjTone.delta"],
+    ["kickPage.active", "adjPitch.enable"],
+    ["kickPage.active", "adjDecay.enable"],
+    ["kickPage.active", "adjTone.enable"],
+    ["adjPitch.value", "kPitch.value"],
+    ["adjDecay.value", "kDecay.value"],
+    ["adjTone.value", "kTone.value"],
+    ["isFocus.pitch", "kPitch.focus"],
+    ["isFocus.decay", "kDecay.focus"],
+    ["isFocus.tone", "kTone.focus"],
+    ["adjDecay.value", "decayVal.value"],
+    ["clock.volts", "hit.volts"],
+    ["hit.trig", "kick.trig"],
+    ["hit.velocity", "kick.accent"],
+    ["adjPitch.value", "hz.hz"],
+    ["hz.out", "kick.f0"],
+    ["adjDecay.value", "kick.decay"],
+    ["adjTone.value", "kick.tone"],
+    ["kick.out", "scope.in"],
+    ["kick.out", "out.in"]
+  ]
+}

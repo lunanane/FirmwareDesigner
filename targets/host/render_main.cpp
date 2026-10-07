@@ -1,6 +1,8 @@
 // Host target shell: offline renderer for any generated Patch.
 //
-//   render <score.txt> <out.wav>     render a score to a 32-bit float WAV
+//   render <score.txt> <out.wav> [frames.bin]
+//                                    render a score to a 32-bit float WAV, and
+//                                    the screen pages (if any) to frames.bin
 //   render --info                    print the patch interface as JSON
 //
 // Score format, one event per line ('#' starts a comment):
@@ -11,7 +13,13 @@
 //   <t> param <index> <value>
 //   <t> trig <index> [velocity]
 //   <t> cv <index> <volts>
+//   fps 20            screen frames per second (default 20)
+//   <t> turn <ui input> <steps>     an encoder (ui.encoder) turned
+//   <t> press <ui input> <0|1>      an encoder / button pressed or released
 // Events take effect at the first block starting at or after time t.
+//
+// frames.bin: "FDFR", u16 pages, u16 fps, u16 w, u16 h per page, then per
+// frame and page one byte (0 = unchanged, 1 = w*h grey bytes follow).
 //
 // The including main.cpp defines FD_PATCH_NS and includes the patch first.
 
@@ -24,13 +32,15 @@
 #include <string>
 #include <vector>
 
+#include "fd/canvas.h"
+
 typedef FD_PATCH_NS::Patch Patch;
 
 namespace {
 
 struct Event {
   double t;
-  int kind;  // 0 = param, 1 = trig, 2 = cv
+  int kind;  // 0 = param, 1 = trig, 2 = cv, 3 = turn, 4 = press
   int index;
   float value;
 };
@@ -93,7 +103,7 @@ int main(int argc, char** argv) {
     fprintf(stderr, "cannot open %s\n", argv[1]);
     return 1;
   }
-  int sr = 48000, block = 16;
+  int sr = 48000, block = 16, fps = 20;
   double length = 2.0;
   float input_hz = 0.0f;
   std::vector<Event> events;
@@ -111,11 +121,15 @@ int main(int argc, char** argv) {
     if (!strcmp(w0, "sr")) sscanf(line, " sr %d", &sr);
     else if (!strcmp(w0, "block")) sscanf(line, " block %d", &block);
     else if (!strcmp(w0, "length")) sscanf(line, " length %lf", &length);
+    else if (!strcmp(w0, "fps")) sscanf(line, " fps %d", &fps);
     else if (!strcmp(w0, "input")) {
       if (sscanf(line, " input %63s %f", w1, &v) >= 1 && !strcmp(w1, "sine")) input_hz = v;
     } else if (sscanf(line, " %lf %63s %d %f", &t, w1, &idx, &v) >= 3) {
-      Event e = {t, !strcmp(w1, "trig") ? 1 : !strcmp(w1, "cv") ? 2 : 0, idx, v};
-      if (strcmp(w1, "trig") && strcmp(w1, "param") && strcmp(w1, "cv")) {
+      static const char* const kKinds[] = {"param", "trig", "cv", "turn", "press"};
+      int kind = -1;
+      for (int k = 0; k < 5; ++k) if (!strcmp(w1, kKinds[k])) kind = k;
+      Event e = {t, kind, idx, v};
+      if (kind < 0) {
         fprintf(stderr, "%s:%d: unknown event '%s'\n", argv[1], lineno, w1);
         return 1;
       }
@@ -141,6 +155,25 @@ int main(int argc, char** argv) {
   for (int c = 0; c < nin; ++c) inp[c] = &inbuf[c * FD_MAX_BLOCK];
   for (int c = 0; c < nout; ++c) outp[c] = &outbuf[c * FD_MAX_BLOCK];
 
+  // Screen pages: one canvas each, all drawn every frame (allPages).
+  const int npages = Patch::kNumPages;
+  std::vector<std::vector<uint8_t>> pix(npages), last(npages);
+  std::vector<fd::Canvas> canvas(npages);
+  std::vector<fd::Canvas*> pagePtr(npages > 0 ? npages : 1, nullptr);
+  for (int k = 0; k < npages; ++k) {
+    pix[k].assign(size_t(Patch::kPages[k].w * Patch::kPages[k].h), 0);
+    canvas[k] = fd::Canvas{pix[k].data(), Patch::kPages[k].w, Patch::kPages[k].h};
+    pagePtr[k] = &canvas[k];
+  }
+  FILE* frames = argc >= 4 && npages > 0 ? fopen(argv[3], "wb") : nullptr;
+  if (frames) {
+    fwrite("FDFR", 1, 4, frames);
+    WriteU16(frames, uint16_t(npages));
+    WriteU16(frames, uint16_t(fps));
+    for (int k = 0; k < npages; ++k) { WriteU16(frames, uint16_t(Patch::kPages[k].w)); WriteU16(frames, uint16_t(Patch::kPages[k].h)); }
+  }
+  long frame = 0;
+
   const long total = long(length * sr);
   std::vector<float> wav;
   wav.reserve(size_t(total) * nout);
@@ -153,7 +186,20 @@ int main(int argc, char** argv) {
       const Event& e = events[next++];
       if (e.kind == 1) patch.trigger(e.index, e.value);
       else if (e.kind == 2) patch.setCv(e.index, e.value);
+      else if (e.kind == 3) patch.uiTurn(e.index, int(e.value));
+      else if (e.kind == 4) patch.uiPress(e.index, e.value != 0.0f);
       else patch.setParam(e.index, e.value);
+    }
+    // The screen tick: before the block that starts at or after each frame.
+    if (fps > 0 && t + 1e-12 >= double(frame) / fps) {
+      for (int k = 0; k < npages; ++k) canvas[k].clear();
+      patch.ui(pagePtr.data(), true);
+      for (int k = 0; frames && k < npages; ++k) {
+        const bool same = pix[k] == last[k];
+        fputc(same ? 0 : 1, frames);
+        if (!same) { fwrite(pix[k].data(), 1, pix[k].size(), frames); last[k] = pix[k]; }
+      }
+      ++frame;
     }
     for (int i = 0; i < n; ++i) {
       const float s = input_hz > 0.0f ? float(sin(phase)) * 0.5f : 0.0f;
@@ -164,6 +210,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n; ++i)
       for (int c = 0; c < nout; ++c) wav.push_back(outbuf[c * FD_MAX_BLOCK + i]);
   }
+  if (frames) fclose(frames);
   if (!WriteWav(argv[2], wav, nout, sr)) {
     fprintf(stderr, "cannot write %s\n", argv[2]);
     return 1;

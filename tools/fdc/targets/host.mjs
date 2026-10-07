@@ -22,10 +22,33 @@ export function build(graph, outDir, opts = {}) {
   return { ...r, result, exe };
 }
 
-export function render(exe, scoreText, wavPath) {
+// framesPath (optional): also render the screen pages (readFrames()).
+export function render(exe, scoreText, wavPath, framesPath) {
   const scoreFile = wavPath.replace(/\.wav$/, '.score.txt');
   fs.writeFileSync(scoreFile, scoreText);
-  return run(exe, [scoreFile, wavPath]);
+  return run(exe, [scoreFile, wavPath, ...(framesPath ? [framesPath] : [])]);
+}
+
+// Screen frames written by render_main.cpp -> {fps, pages: [{w, h, frames:
+// [Uint8Array w*h, ...]}]} (an unchanged frame repeats the previous array).
+export function readFrames(file) {
+  if (!fs.existsSync(file)) return null;
+  const b = fs.readFileSync(file);
+  if (b.toString('latin1', 0, 4) !== 'FDFR') throw new Error(`${file}: not a frames file`);
+  const n = b.readUInt16LE(4), fps = b.readUInt16LE(6);
+  const pages = [];
+  for (let k = 0; k < n; ++k) pages.push({ w: b.readUInt16LE(8 + 4 * k), h: b.readUInt16LE(10 + 4 * k), frames: [] });
+  let o = 8 + 4 * n;
+  while (o < b.length) {
+    for (const p of pages) {
+      const changed = b[o++];
+      if (changed) {
+        p.frames.push(new Uint8Array(b.buffer, b.byteOffset + o, p.w * p.h));
+        o += p.w * p.h;
+      } else p.frames.push(p.frames[p.frames.length - 1] || new Uint8Array(p.w * p.h));
+    }
+  }
+  return { fps, pages };
 }
 
 // Read a float32 WAV written by render_main.cpp.

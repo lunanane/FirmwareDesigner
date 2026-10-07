@@ -589,6 +589,62 @@
           "type": "float"
         }
       ]
+    },
+    {
+      "type": "ui.encoder",
+      "label": "Encoder (UI)",
+      "category": "Screen UI",
+      "builtin": true,
+      "role": "uiin",
+      "widget": "uienc",
+      "doc": "A hardware encoder for menus (ui rate): delta = steps since the last screen frame, click = pressed this frame, held = down. On the disting NT: the left / right encoders; boards map them by name.",
+      "props": {
+        "name": {
+          "type": "string",
+          "default": "Encoder"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "delta",
+          "type": "int"
+        },
+        {
+          "name": "click",
+          "type": "trig"
+        },
+        {
+          "name": "held",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "type": "ui.button",
+      "label": "Button (UI)",
+      "category": "Screen UI",
+      "builtin": true,
+      "role": "uiin",
+      "widget": "uibtn",
+      "doc": "A hardware button for menus (ui rate): press = pressed this frame, held = down.",
+      "props": {
+        "name": {
+          "type": "string",
+          "default": "Button"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "press",
+          "type": "trig"
+        },
+        {
+          "name": "held",
+          "type": "bool"
+        }
+      ]
     }
   ]
 }

@@ -63,6 +63,18 @@ struct CvInfo {
   uint8_t mode;              // 0 bipolar5, 1 unipolar5, 2 unipolar10, 3 voct, 4 gate
 };
 
+// Screen UI (see fd/canvas.h): one ui.page node, and one encoder / button.
+struct Canvas;
+struct PageInfo {
+  const char* title;
+  int w, h;                  // pixels
+  int showOn;                // the state index it shows on
+};
+struct UiInputInfo {
+  const char* name;
+  uint8_t kind;              // 0 encoder, 1 button
+};
+
 // One io.trigger node.
 struct TriggerInfo {
   const char* name;
