@@ -16,7 +16,8 @@ import { FUNCS } from '/shared/expr_lang.mjs';
 import { createCodeEditor, tokens } from './code_editor.js';
 import { layoutRows, boxDistance, TYPE_SYMBOL, ROW_H } from './labels.js';
 import { SCOPE_W, SCOPE_H, summarize, layoutColumn, wavePath } from './probes.js';
-import { WIDGET_SIZE, drawWidget, dragValue, fmt as fmtWidget } from './widgets.js';
+import { WIDGET_SIZE, CV_CHIPS, DIVISIONS, drawWidget, dragValue, fmt as fmtWidget, fmtCv, noteName } from './widgets.js';
+import { simulateStimulus } from '/shared/stimulus.mjs';
 
 const $ = (id) => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -268,10 +269,26 @@ function edgePath(x1, y1, x2, y2) {
 
 const rateOf = (id) => (S.info && S.info.nodeRates ? S.info.nodeRates[id] : undefined);
 const probeList = () => (S.graph.probes || []).filter((s) => S.graph.nodes[splitEnd(s)[0]]);
-// What the preview renders: the visible probes plus every CV In (for the
-// sparkline on its widget).
-const previewProbes = () => [...new Set([...probeList(),
-  ...Object.entries(S.graph.nodes).filter(([, n]) => n.type === 'io.cv_in').map(([id]) => `${id}.volts`)])];
+const previewBpm = () => Math.max(40, Math.min(300, Number($('bpm').value) || 120));
+const PREVIEW_BARS = 2, PREVIEW_SR = 48000;
+const previewSeconds = () => PREVIEW_BARS * STEPS * (60 / previewBpm() / 4);
+
+// A CV In's test signal over one preview loop, simulated in JS (bit-exact
+// with the C++ the preview renders), cached per node until it changes.
+const cvCache = new Map();   // id -> {key, samples, sum}
+function cvSignal(id, n) {
+  const sim = propOf(n, 'sim');
+  if (sim === 'none') return null;
+  const values = Object.fromEntries(['rate', 'level', 'offset', 'shape', 'seed'].map((k) => [k, Number(propOf(n, `sim_${k}`))]));
+  const frames = Math.round(previewSeconds() * PREVIEW_SR);
+  const key = JSON.stringify([sim, values, frames]);
+  const hit = cvCache.get(id);
+  if (hit && hit.key === key) return hit;
+  const samples = simulateStimulus(sim, values, PREVIEW_SR, frames);
+  const sig = { key, samples, sum: summarize(samples, 1, 0, 200) };
+  cvCache.set(id, sig);
+  return sig;
+}
 const valueOf = (n) => {
   const name = propOf(n, 'name');
   return S.values[name] !== undefined ? S.values[name] : Number(propOf(n, 'default') ?? 0);
@@ -349,7 +366,8 @@ function renderNodes() {
     if (wk) {
       drawWidget(el, grp, wk, { w, h, value: valueOf(n), min: Number(propOf(n, 'min') ?? 0), max: Number(propOf(n, 'max') ?? 1),
         decimals: propOf(n, 'decimals'), unit: propOf(n, 'unit'), name: propOf(n, 'name'), pressed: S.pressed === id,
-        mode: propOf(n, 'mode'), sim: propOf(n, 'sim'), rate: propOf(n, 'sim_rate'), sum: S.probeData[`${id}.volts`] });
+        ...(wk === 'cv' ? { id, mode: propOf(n, 'mode'), sim: propOf(n, 'sim'), rate: Number(propOf(n, 'sim_rate')), bpm: previewBpm(),
+          sum: cvSignal(id, n)?.sum, dragText: S.cvDrag?.id === id ? S.cvDrag.text : '' } : {}) });
       // CV Ins are not dragged like knobs: their body moves the node.
       if (wk !== 'cv') el('rect', { class: 'widgetHit', x: 4, y: 6, width: w - 8, height: h - 12, 'data-widget': id }, grp);
     } else if (isCode(n)) {
@@ -484,6 +502,8 @@ svg.addEventListener('pointerdown', (ev) => {
   const pin = t.closest('[data-pin]');
   const widget = t.closest('[data-widget]');
   const node = t.closest('[data-node]');
+  const cv = t.closest('[data-cv]');
+  if (cv) return cvPointerDown(ev, cv);
   if (pin) {
     const [id, port] = splitEnd(pin.dataset.pin);
     const dir = pin.dataset.dir;
@@ -610,6 +630,8 @@ svg.addEventListener('pointermove', (ev) => {
     if (Math.abs(ev.clientY - drag.sy) > 2 || drag.wk === 'slider') drag.moved = true;
     if (drag.wk === 'toggle' || !drag.moved) return;
     setWidgetValue(n, dragValue(drag.wk, drag.startValue, ev.clientY - drag.sy, lo, hi, ev.shiftKey, wx - n.pos[0], nodeWidth(n)));
+  } else if (drag.kind === 'cvWave') {
+    cvWaveDrag(ev);
   } else if (drag.kind === 'wire') {
     const n = S.graph.nodes[drag.from[0]];
     const [px, py] = pinPos(n, drag.from[1], drag.dir);
@@ -640,6 +662,10 @@ svg.addEventListener('pointerup', (ev) => {
     const n = S.graph.nodes[d.id];
     if (d.wk === 'toggle' && !d.moved) setWidgetValue(n, valueOf(n) >= 0.5 ? 0 : 1);
     commitWidget(n);
+  } else if (d.kind === 'cvWave') {
+    S.cvDrag = null;
+    if (!d.moved) S.sel = new Set([d.id]);
+    changed({ recompile: d.moved });
   } else if (d.kind === 'button') {
     S.pressed = null;
     render();
@@ -698,6 +724,80 @@ svg.addEventListener('dblclick', (ev) => {
 
 // ------------------------------------------------------------------ widgets
 
+// ---- CV In widget: signal chips, jack, tempo-synced rate, drag on the signal
+
+const unplugged = new Map();   // id -> the signal the jack had before unplugging
+const SHAPE_NAME = { gates: 'gate length', random: 'glide', envelope: 'attack', lfo: 'triangle' };
+const defaultSim = (mode) => (mode === 'voct' ? 'voct_pent' : mode === 'gate' ? 'gates' : 'random');
+
+function setCvProps(id, props) {
+  const n = S.graph.nodes[id];
+  snapshot();
+  n.props = { ...(n.props || {}), ...props };
+  S.sel = new Set([id]);
+  changed();
+}
+
+function cvPointerDown(ev, target) {
+  const id = target.dataset.id, n = S.graph.nodes[id], sim = propOf(n, 'sim');
+  switch (target.dataset.cv) {
+    case 'chip': {   // a new signal; the active chip steps through its variants
+      const chip = CV_CHIPS.find((c) => c.id === target.dataset.chip);
+      const k = chip.kinds.indexOf(sim);
+      return setCvProps(id, { sim: chip.kinds[(k + 1) % chip.kinds.length] });
+    }
+    case 'jack':
+      if (sim !== 'none') unplugged.set(id, sim);
+      return setCvProps(id, { sim: sim === 'none' ? unplugged.get(id) || defaultSim(propOf(n, 'mode')) : 'none' });
+    case 'seed':
+      return setCvProps(id, { sim_seed: (Number(propOf(n, 'sim_seed')) || 0) + 1 });
+    case 'rate': {   // the next (Shift: previous) tempo division
+      const bpm = previewBpm(), perBeat = (Number(propOf(n, 'sim_rate')) * 60) / bpm;
+      const ks = DIVISIONS.map(([k]) => k);
+      const next = ev.shiftKey ? [...ks].reverse().find((k) => k < perBeat * 0.999) ?? ks[ks.length - 1]
+        : ks.find((k) => k > perBeat * 1.001) ?? ks[0];
+      return setCvProps(id, { sim_rate: +((bpm / 60) * next).toFixed(4) });
+    }
+    case 'wave':
+      if (sim === 'none') return undefined;
+      drag = { kind: 'cvWave', id, sx: ev.clientX, sy: ev.clientY, moved: false,
+        start: { level: Number(propOf(n, 'sim_level')), offset: Number(propOf(n, 'sim_offset')), shape: Number(propOf(n, 'sim_shape')) } };
+      svg.setPointerCapture(ev.pointerId);
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
+// Drag on the signal: up / down = level (V/oct: transpose by semitones,
+// constant: volts), left / right = the shape parameter where there is one.
+function cvWaveDrag(ev) {
+  const n = S.graph.nodes[drag.id], sim = propOf(n, 'sim');
+  const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
+  if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+  if (!drag.moved) { snapshot(); drag.moved = true; }
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const st = drag.start, props = {};
+  let text;
+  if (sim.startsWith('voct')) {
+    props.sim_offset = +(st.offset - Math.round(dy / 6) / 12).toFixed(4);
+    text = `root ${noteName(props.sim_offset)} (${fmtCv('bipolar5', props.sim_offset)})`;
+  } else if (sim === 'constant') {
+    props.sim_offset = +clamp(st.offset - dy * 0.02, -10, 10).toFixed(2);
+    text = fmtCv('bipolar5', props.sim_offset);
+  } else {
+    props.sim_level = +clamp(st.level - dy * 0.025, -10, 10).toFixed(2);
+    text = `level ${fmtCv('bipolar5', props.sim_level)}`;
+    if (SHAPE_NAME[sim]) {
+      props.sim_shape = +clamp(st.shape + dx / 150, 0, 1).toFixed(3);
+      text += ` · ${SHAPE_NAME[sim]} ${Math.round(props.sim_shape * 100)}%`;
+    }
+  }
+  n.props = { ...(n.props || {}), ...props };
+  S.cvDrag = { id: drag.id, text };
+  render();
+}
+
 function setWidgetValue(n, v) {
   const name = propOf(n, 'name');
   S.values[name] = v;
@@ -723,7 +823,7 @@ async function fireButton(n) {
   if (ti < 0) return;
   ensureAudio();
   const L = ['length 2', 'block 16', 'input sine 110', ...paramScoreLines(), `0 trig ${ti} 1`];
-  const r = await api('/api/preview', { graph: S.graph, score: L.join('\n') + '\n', probes: previewProbes() });
+  const r = await api('/api/preview', { graph: S.graph, score: L.join('\n') + '\n', probes: probeList() });
   if (!r.ok) return log(`${r.error}\n${r.log || ''}`, 'err');
   const dec = decodeWav(r.wav);
   const src = S.audio.ctx.createBufferSource();
@@ -1270,7 +1370,7 @@ function inspectNode(box, id) {
   }
   if (d.role === 'cv') {
     // Test-signal rate from the preview tempo.
-    const bpm = Math.max(40, Math.min(300, Number($('bpm').value) || 120));
+    const bpm = previewBpm();
     const bar = document.createElement('div');
     bar.className = 'btnRow';
     bar.insertAdjacentHTML('beforeend', '<small>rate at ' + bpm + ' BPM:</small>');
@@ -1476,10 +1576,10 @@ function paramScoreLines() {
 }
 
 function buildScore() {
-  const bpm = Math.max(40, Math.min(300, Number($('bpm').value) || 120));
+  const bpm = previewBpm();
   const stepSec = 60 / bpm / 4;
-  const bars = 2;
-  const L = [`length ${(bars * STEPS * stepSec).toFixed(6)}`, 'block 16', 'input sine 110', ...paramScoreLines()];
+  const bars = PREVIEW_BARS;
+  const L = [`length ${previewSeconds().toFixed(6)}`, 'block 16', 'input sine 110', ...paramScoreLines()];
   S.info.triggers.forEach((t, ti) => {
     const pat = S.pattern[t.name] || [];
     for (let b = 0; b < bars; ++b) {
@@ -1505,7 +1605,7 @@ async function renderPreview() {
   rendering = true;
   $('previewStatus').textContent = 'rendering…';
   try {
-    const r = await api('/api/preview', { graph: S.graph, score: buildScore(), probes: previewProbes() });
+    const r = await api('/api/preview', { graph: S.graph, score: buildScore(), probes: probeList() });
     if (!r.ok) {
       $('previewStatus').textContent = 'failed';
       log(`${r.error}\n${r.log || ''}`, 'err');
@@ -1517,7 +1617,6 @@ async function renderPreview() {
     for (const p of S.render.probes) S.probeData[p.source] = summarize(S.render.data, S.render.channels, p.channel);
     restartAudio();
     renderScopes();
-    renderNodes();
   } finally {
     rendering = false;
     if (renderAgain) { renderAgain = false; renderPreview(); }
@@ -1585,6 +1684,13 @@ function animatePlayheads() {
       ph.setAttribute('x1', x);
       ph.setAttribute('x2', x);
     }
+    // CV Ins: the voltage the patch reads right now.
+    for (const t of $('world').querySelectorAll('[data-cv-live]')) {
+      const id = t.dataset.cvLive, sig = cvCache.get(id), n = S.graph.nodes[id];
+      if (!sig || !n) continue;
+      const text = fmtCv(propOf(n, 'mode'), sig.samples[Math.min(sig.samples.length - 1, Math.floor(u * sig.samples.length))]);
+      if (t.textContent !== text) t.textContent = text;
+    }
   }
   requestAnimationFrame(animatePlayheads);
 }
@@ -1629,7 +1735,7 @@ $('btnPlay').addEventListener('click', () => {
   }
   renderScopes();
 });
-$('bpm').addEventListener('change', liveRender);
+$('bpm').addEventListener('change', () => { render(); liveRender(); });
 
 // ------------------------------------------------------------------ files
 

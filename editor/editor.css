@@ -149,11 +149,33 @@ main { display: grid; grid-template-columns: 200px 1fr 330px; min-height: 0; }
 .wPad { fill: #3a4150; stroke: #4a5162; }
 .wJack { fill: #2b313c; stroke: #8b91a0; stroke-width: 1.5; }
 .wJackHole { fill: #0d0f12; }
-.node text.wSim { fill: var(--dim); font-size: 9.5px; }
 .wSpark { fill: #101216; stroke: #2f3542; }
-.wSparkWave { stroke: var(--control); stroke-width: 1; fill: none; }
-.node text.wSparkPeak { fill: #6f7891; font: 9px ui-monospace, Consolas, monospace; }
 .wPadOn { fill: var(--trig); stroke: var(--trig); }
+
+/* CV In: jack + test-signal generator */
+.cvJack { cursor: pointer; }
+.cvJack:hover .wJack { stroke: var(--text); }
+.cvPlug { fill: #c9ced8; stroke: #0d0f12; stroke-width: 1; }
+.cvCable { fill: none; stroke: var(--control); stroke-width: 2.5; stroke-linecap: round; opacity: .85; }
+.cvBox { cursor: move; }
+.cvBox:hover { stroke: #4a5162; }
+.cvGrid { stroke: #2f3542; stroke-dasharray: 2 3; pointer-events: none; }
+.cvGrid.thresh { stroke: color-mix(in srgb, var(--trig) 45%, transparent); }
+.cvWave { fill: none; stroke: var(--control); stroke-width: 1.4; stroke-linejoin: round; }
+.cvWave.trig { stroke: var(--trig); }
+.cvWave.notes { stroke: var(--hl-input); }
+.node text.cvAxis { fill: #6f7891; font: 9px ui-monospace, Consolas, monospace; pointer-events: none; paint-order: stroke; stroke: #101216; stroke-width: 3px; }
+.node text.cvNote { fill: color-mix(in srgb, var(--hl-input) 75%, var(--dim)); font: 8.5px ui-monospace, Consolas, monospace; pointer-events: none; paint-order: stroke; stroke: #101216; stroke-width: 3px; }
+.node text.cvLive { fill: var(--text); font: 600 10px ui-monospace, Consolas, monospace; pointer-events: none; paint-order: stroke; stroke: #101216; stroke-width: 3px; }
+.node text.cvDrag { fill: var(--text); font: 10px ui-monospace, Consolas, monospace; pointer-events: none; paint-order: stroke; stroke: #101216; stroke-width: 4px; }
+.cvChip { cursor: pointer; }
+.cvChip rect { fill: #2a303c; stroke: #3a4150; }
+.cvChip path { fill: none; stroke: var(--dim); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.cvChip:hover rect { stroke: var(--dim); }
+.cvChip.on rect { fill: color-mix(in srgb, var(--control) 22%, #2a303c); stroke: var(--control); }
+.cvChip.on path { stroke: var(--text); }
+.node text.cvRate, .node text.cvRoll { fill: var(--text); font: 10px ui-monospace, Consolas, monospace; cursor: pointer; }
+.node text.cvRate:hover, .node text.cvRoll:hover { fill: var(--accent); }
 
 /* ---- frames */
 .frameBody { fill: color-mix(in srgb, var(--fc) 7%, transparent); stroke: color-mix(in srgb, var(--fc) 45%, transparent); stroke-dasharray: 5 3; }

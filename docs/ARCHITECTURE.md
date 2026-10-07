@@ -87,7 +87,7 @@ Mutable Instruments' code. Use `math.hz_to_f0` / `math.note_to_f0` at the edge.
 |-----------------|---------|----------------|
 | `io.param`      | control | NT: a parameter (int16 with scaling). ArPlus: a pot or CV, from `targets.arplus.bind`. Preview: a slider. |
 | `io.trigger`    | control | NT: CV bus edge (sample-accurate) and MIDI note C1+. ArPlus: a gate or CV input. Preview: a step-sequencer row. |
-| `io.cv_in`      | control | A CV jack, in volts (`Patch::setCv`). NT: a CV input bus. Daisy, ArPlus and AMYboard: a CV jack (`cv:N`). Preview: its test signal (gates, clock, V/oct lines, random, envelope, LFO), the same C++ for every render, with a live sparkline on the node. |
+| `io.cv_in`      | control | A CV jack, in volts (`Patch::setCv`). NT: a CV input bus. Daisy, ArPlus and AMYboard: a CV jack (`cv:N`). Preview: a test signal (gates, clock, V/oct note lines, random, envelope, LFO, constant). The node draws it instantly from a JS twin of `sim.stimulus` that matches the C++ bit for bit (`test/stimulus.mjs`). On the node: click a chip to pick a signal, click the rate to step through tempo divisions, drag on the signal for level / transpose (vertical) and shape (horizontal), click the jack to unplug. |
 | `io.audio_in`   | audio   | NT: an input bus. ArPlus: audio in. Preview: a 110 Hz sine. |
 | `io.audio_out`  | audio   | NT: an output bus with add/replace mode. ArPlus: L/R out. |
 

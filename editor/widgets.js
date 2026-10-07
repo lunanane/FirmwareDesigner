@@ -2,10 +2,8 @@
 // knob, encoder, slider, toggle, button. They compile to parameters /
 // triggers; here they set the preview value directly.
 
-import { wavePath } from './probes.js';
-
 export const WIDGET_SIZE = {
-  cv: [192, 70],
+  cv: [216, 104],
   knob: [84, 78],
   encoder: [84, 78],
   slider: [168, 50],
@@ -22,10 +20,133 @@ function arc(cx, cy, r, a0, a1) {
   return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
 }
 
-const CV_MODE = { bipolar5: '±5 V', unipolar5: '0–5 V', unipolar10: '0–10 V', voct: 'V/oct', gate: 'gate' };
-const SIM_LABEL = { gates: 'gates', clock: 'clock', voct_arp: 'arpeggio', voct_pent: 'pentatonic line', voct_octaves: 'octaves',
-  voct_random: 'random notes', random: 'random S&H', envelope: 'envelope', lfo: 'LFO', constant: 'constant', none: 'no test signal' };
+// ---- CV In: a jack with a test-signal generator for the preview
 
+const CV_MODE = { bipolar5: '±5 V', unipolar5: '0–5 V', unipolar10: '0–10 V', voct: 'V/oct', gate: 'gate' };
+const CV_RANGE = { bipolar5: [-5, 5], unipolar5: [0, 5], unipolar10: [0, 10], voct: [0, 1], gate: [0, 5] };
+const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+// Signal chips on the widget. Clicking the active "notes" chip steps through
+// its patterns; the jack (un)patches the cable.
+export const CV_CHIPS = [
+  { id: 'gates', kinds: ['gates'], tip: 'Gates at the rate. Drag ↔ on the signal: gate length, ↕: level', icon: 'M2,12V4H6V12H10V4H14V12' },
+  { id: 'clock', kinds: ['clock'], tip: 'Clock: 5 ms triggers at the rate. Drag ↕: level', icon: 'M3,12V4M6.5,12V4M10,12V4M13.5,12V4' },
+  { id: 'notes', kinds: ['voct_pent', 'voct_arp', 'voct_octaves', 'voct_random'],
+    tip: 'V/oct notes, one per step. Click again: pentatonic line → arpeggio → octaves → random notes. Drag ↕: transpose', icon: 'M2,12H5.5V9H9V6H12.5V3H14' },
+  { id: 'random', kinds: ['random'], tip: 'Random sample & hold. Drag ↔: glide, ↕: span. ⟳ re-rolls', icon: 'M2,8H4.5V4H7.5V11H10.5V6H13.5V9' },
+  { id: 'envelope', kinds: ['envelope'], tip: 'Attack-decay envelope at the rate. Drag ↔: attack, ↕: level', icon: 'M2,12L5,4C6.5,9 9,11.5 14,12' },
+  { id: 'lfo', kinds: ['lfo'], tip: 'LFO. Drag ↔: sine to triangle, ↕: depth', icon: 'M2,8C3.7,1.5 5.8,1.5 8,8S12.3,14.5 14,8' },
+  { id: 'constant', kinds: ['constant'], tip: 'A constant voltage. Drag ↕: volts', icon: 'M2,6.5H14M2,10.5H14' },
+];
+export const chipOf = (sim) => CV_CHIPS.find((c) => c.kinds.includes(sim));
+const RANDOM_KINDS = new Set(['random', 'voct_random']);
+
+// Musical divisions of the preview tempo (steps per beat).
+export const DIVISIONS = [[0.25, '1 bar'], [0.5, '1/2'], [1, '1/4'], [2, '1/8'], [3, '1/8T'], [4, '1/16'], [8, '1/32']];
+export function divisionOf(rate, bpm) {
+  const perBeat = (rate * 60) / bpm;
+  const d = DIVISIONS.find(([k]) => Math.abs(k - perBeat) < 1e-3 * k);
+  return d ? d[1] : null;
+}
+
+export function noteName(volts) {
+  const s = Math.round(volts * 12);
+  return NOTE[((s % 12) + 12) % 12] + Math.floor(s / 12);
+}
+export const fmtCv = (mode, v) => (mode === 'voct' ? noteName(v) : `${v.toFixed(Math.abs(v) >= 10 ? 1 : 2)} V`);
+
+// Shown voltage span: the mode's range, widened to what the signal reaches;
+// V/oct: the notes played, a semitone of air around them.
+function cvSpan(mode, sum) {
+  let lo = Math.min(...sum.min), hi = Math.max(...sum.max);
+  if (mode === 'voct') return hi - lo < 1 / 12 ? [lo - 1 / 12, hi + 1 / 12] : [lo - 1 / 24, hi + 1 / 24];
+  const [a, b] = CV_RANGE[mode] || CV_RANGE.bipolar5;
+  lo = Math.min(lo, a);
+  hi = Math.max(hi, b);
+  return hi > lo ? [lo, hi] : [lo - 1, hi + 1];
+}
+
+const SIGNAL_CLASS = (sim) => (sim === 'gates' || sim === 'clock' ? 'cvWave trig' : sim.startsWith('voct') ? 'cvWave notes' : 'cvWave');
+
+// {w, h, id, name, mode, sim, rate, bpm, sum (column min/max of the signal), dragText}
+function drawCv(el, g, { w, h, id, name, mode, sim = 'none', rate, bpm, sum, dragText }) {
+  const fmtV = (v) => `${+v.toFixed(2)} V`;
+  el('text', { class: 'wName', x: 8, y: 14 }, g).textContent = name;
+  el('text', { class: 'wValue', x: w - 26, y: 14, 'text-anchor': 'end' }, g).textContent = CV_MODE[mode] || '';
+  // The jack: click to (un)patch. Patched shows the plugged cable.
+  const patched = sim !== 'none';
+  const jack = el('g', { class: 'cvJack', 'data-cv': 'jack', 'data-id': id }, g);
+  el('title', {}, jack).textContent = patched ? 'Unplug the test signal (the jack reads 0 V)' : 'Plug the test signal back in';
+  el('circle', { class: 'wJack', cx: w - 14, cy: 10, r: 6 }, jack);
+  el('circle', { class: patched ? 'cvPlug' : 'wJackHole', cx: w - 14, cy: 10, r: patched ? 3.6 : 2.6 }, jack);
+  if (patched) el('path', { class: 'cvCable', d: `M${w - 14},6.4C${w - 14},-6 ${w - 2},-4 ${w + 6},-12` }, jack);
+
+  const bx = 8, by = 20, bw = w - 16, bh = h - 46;
+  el('rect', { class: 'wSpark cvBox', x: bx, y: by, width: bw, height: bh, rx: 2, 'data-cv': 'wave', 'data-id': id }, g);
+  if (!patched || !sum) {
+    el('text', { class: 'cvAxis', x: bx + bw / 2, y: by + bh / 2 + 3, 'text-anchor': 'middle' }, g).textContent =
+      patched ? '…' : 'unpatched · reads 0 V';
+  } else {
+    const [lo, hi] = cvSpan(mode, sum);
+    const yOf = (v) => by + bh - 3 - ((v - lo) / (hi - lo)) * (bh - 6);
+    const hline = (v, cls) => el('line', { class: cls, x1: bx + 1, x2: bx + bw - 1, y1: yOf(v), y2: yOf(v) }, g);
+    if (lo < 0 && hi > 0) hline(0, 'cvGrid');
+    if (mode === 'gate' && hi > 1) hline(1, 'cvGrid thresh');
+    // The signal: one vertical stroke per column (min..max), joined.
+    const n = sum.min.length;
+    let d = '';
+    for (let c = 0; c < n; ++c) {
+      const x = (bx + ((c + 0.5) * bw) / n).toFixed(1);
+      d += `${c ? 'L' : 'M'}${x},${yOf(sum.max[c]).toFixed(1)}V${(yOf(sum.min[c]) + 0.01).toFixed(1)}`;
+    }
+    el('path', { class: SIGNAL_CLASS(sim), d, 'pointer-events': 'none' }, g);
+    if (mode === 'voct') {
+      // Note names where the pitch changes, where there is room.
+      let lastX = -99, last = NaN;
+      for (let c = 0; c < n; ++c) {
+        const v = sum.max[c];
+        if (Math.abs(v - last) < 1e-4) continue;
+        last = v;
+        const x = bx + (c * bw) / n;
+        if (x - lastX < 22 || x > bx + bw - 14) continue;
+        lastX = x;
+        const above = yOf(v) - 3;  // above the step, or below it near the top
+        el('text', { class: 'cvNote', x: x + 1.5, y: above < by + 9 ? yOf(v) + 9 : above }, g).textContent = noteName(v);
+      }
+    } else {
+      el('text', { class: 'cvAxis', x: bx + bw - 3, y: by + 9, 'text-anchor': 'end' }, g).textContent = fmtV(hi);
+      el('text', { class: 'cvAxis', x: bx + bw - 3, y: by + bh - 3, 'text-anchor': 'end' }, g).textContent = fmtV(lo);
+    }
+    // The live voltage: top right for V/oct (the note names start top left).
+    const liveRight = mode === 'voct';
+    el('text', { class: 'cvLive', x: liveRight ? bx + bw - 4 : bx + 4, y: by + 10, 'text-anchor': liveRight ? 'end' : 'start', 'data-cv-live': id }, g);
+    el('line', { class: 'playhead', x1: bx, y1: by, x2: bx, y2: by + bh, 'data-playhead': 1, 'data-x0': bx, 'data-w': bw }, g);
+    if (dragText) el('text', { class: 'cvDrag', x: bx + bw / 2, y: by + bh / 2 + 4, 'text-anchor': 'middle' }, g).textContent = dragText;
+  }
+
+  // Footer: signal chips, re-roll, rate.
+  const fy = h - 22;
+  const active = chipOf(sim);
+  CV_CHIPS.forEach((c, k) => {
+    const chip = el('g', { class: `cvChip${c === active ? ' on' : ''}`, 'data-cv': 'chip', 'data-chip': c.id, 'data-id': id,
+      transform: `translate(${8 + k * 18},${fy})` }, g);
+    el('title', {}, chip).textContent = c.tip;
+    el('rect', { width: 16, height: 16, rx: 3 }, chip);
+    el('path', { d: c.icon }, chip);
+  });
+  if (!patched) return;
+  const rateText = el('text', { class: 'cvRate', x: w - 8, y: fy + 12, 'text-anchor': 'end', 'data-cv': 'rate', 'data-id': id }, g);
+  // The tempo division when the rate is one, else Hz; both in the tooltip.
+  const hz = `${fmt(rate, rate < 1 ? 2 : 1)} Hz`;
+  const div = divisionOf(rate, bpm);
+  rateText.textContent = sim === 'constant' ? '' : div || hz;
+  el('title', {}, rateText).textContent = `${div ? `${div} at ${bpm} BPM = ` : ''}${hz}. Click: next tempo division (Shift: previous)`;
+  if (RANDOM_KINDS.has(sim)) {
+    const roll = el('text', { class: 'cvRoll', x: w - 70, y: 14, 'text-anchor': 'end', 'data-cv': 'seed', 'data-id': id }, g);
+    roll.textContent = '⟳';
+    el('title', {}, roll).textContent = 'Re-roll the random sequence (seed + 1)';
+  }
+}
 export const norm = (v, lo, hi) => (hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : 0);
 
 export function fmt(v, decimals) {
@@ -67,21 +188,7 @@ export function drawWidget(el, g, kind, { w, h, value, min, max, decimals, unit,
     el('rect', { class: on ? 'wSwitchOn' : 'wSwitch', x: w - 40, y: 9, width: 30, height: 17, rx: 8.5 }, g);
     el('circle', { class: 'wSwitchKnob', cx: on ? w - 18.5 : w - 31.5, cy: 17.5, r: 6.5 }, g);
   } else if (kind === 'cv') {
-    // A jack: mode, the preview's test signal and its live sparkline.
-    el('circle', { class: 'wJack', cx: w - 16, cy: 12, r: 6 }, g);
-    el('circle', { class: 'wJackHole', cx: w - 16, cy: 12, r: 2.6 }, g);
-    el('text', { class: 'wValue', x: w - 28, y: 15, 'text-anchor': 'end' }, g).textContent = CV_MODE[extra.mode] || '';
-    const sim = extra.sim || 'none';
-    el('text', { class: 'wSim', x: 8, y: h - 7 }, g).textContent = sim === 'none' ? 'preview: no test signal'
-      : `preview: ${SIM_LABEL[sim] || sim} · ${fmt(extra.rate, 2)} Hz`;
-    const bx = 8, by = 20, bw = w - 16, bh = h - 34;
-    el('rect', { class: 'wSpark', x: bx, y: by, width: bw, height: bh, rx: 2 }, g);
-    if (extra.sum) {
-      const scale = Math.max(extra.sum.peak, 0.5);
-      el('path', { class: 'wSparkWave', d: wavePath(extra.sum, bw, bh, scale), transform: `translate(${bx},${by})` }, g);
-      el('line', { class: 'playhead', x1: bx, y1: by, x2: bx, y2: by + bh, 'data-playhead': 1, 'data-x0': bx, 'data-w': bw }, g);
-      el('text', { class: 'wSparkPeak', x: bx + bw - 3, y: by + 9, 'text-anchor': 'end' }, g).textContent = `±${fmt(extra.sum.peak, 2)} V`;
-    }
+    drawCv(el, g, { w, h, ...extra });
   } else if (kind === 'button') {
     el('rect', { class: pressed ? 'wPadOn' : 'wPad', x: w - 44, y: 7, width: 36, height: 26, rx: 5 }, g);
   }
