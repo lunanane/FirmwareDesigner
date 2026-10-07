@@ -77,15 +77,21 @@ function bindings(graph, info, board) {
   info.triggers.forEach((t, i) => {
     if (!trigs[i] && t.widget === 'button') trigs[i] = take('button', els.pushes, btnOf) || take('button', els.switches, btnOf);
   });
+  // CV inputs take CV jacks (volts) before triggers fall back to them.
+  const cvins = (info.cvIns || []).map((c) => (bind[c.name] ? resolveBinding(board, els, bind[c.name], c.name) : null));
+  for (const b of cvins) if (b && b.kind === 'analog') used.analog.add(b.index);
+  cvins.forEach((c, i) => { if (!cvins[i]) cvins[i] = take('analog', els.cvs, analogOf) || { kind: 'none', index: 0 }; });
   info.triggers.forEach((t, i) => {
     if (!trigs[i]) trigs[i] = take('gate', els.gates) || take('analog', els.cvs, analogOf) || { kind: 'none', index: 0 };
   });
+  for (const [i, b] of cvins.entries()) if (b.kind !== 'analog' && b.kind !== 'none') throw new Error(`${board.name}: CV In "${info.cvIns[i].name}" needs an analog input (cv:N or pot:N)`);
   const describe = (b) => (b.kind === 'none' ? 'unbound' : `${b.name}`);
   return {
-    params, trigs,
+    params, trigs, cvins,
     table: [
       ...info.params.map((p, i) => `  param   ${p.name.padEnd(16)} <- ${describe(params[i])}`),
       ...info.triggers.map((t, i) => `  trigger ${t.name.padEnd(16)} <- ${describe(trigs[i])}`),
+      ...(info.cvIns || []).map((c, i) => `  cv in   ${c.name.padEnd(16)} <- ${describe(cvins[i])}`),
     ],
   };
 }
@@ -136,7 +142,8 @@ function boardHeader(graph, board, b) {
     `static const int kFdNumLeds = ${board.leds.length};`,
     arr('daisy::Pin', 'kFdLedPins', board.leds.map((x) => som.pin(x.pin))),
     arr('FdSource', 'kFdParamSource', b.params.map((s) => `{${K[s.kind]}, ${s.index}}`)),
-    arr('FdSource', 'kFdTrigSource', b.trigs.map((s) => `{${K[s.kind]}, ${s.index}}`)), '');
+    arr('FdSource', 'kFdTrigSource', b.trigs.map((s) => `{${K[s.kind]}, ${s.index}}`)),
+    arr('int', 'kFdCvSource', b.cvins.map((s) => (s.kind === 'analog' ? s.index : -1))), '');
   return L.join('\n');
 }
 

@@ -74,6 +74,9 @@ runs on the hardware.
 | `int`   | `int`   | counts, modes |
 
 Conversions are implicit: bool → float gives 0/1, float → bool is `>= 0.5`.
+An audio-rate signal into a *block* node's input is sampled once per block:
+a trigger counts if it fired anywhere in the block, and a value is the
+block's last sample. This lets CV gates and V/oct drive whole-model nodes.
 
 Frequencies inside the DSP are *normalised* (`f0 = Hz / sample rate`), as in
 Mutable Instruments' code. Use `math.hz_to_f0` / `math.note_to_f0` at the edge.
@@ -84,6 +87,7 @@ Mutable Instruments' code. Use `math.hz_to_f0` / `math.note_to_f0` at the edge.
 |-----------------|---------|----------------|
 | `io.param`      | control | NT: a parameter (int16 with scaling). ArPlus: a pot or CV, from `targets.arplus.bind`. Preview: a slider. |
 | `io.trigger`    | control | NT: CV bus edge (sample-accurate) and MIDI note C1+. ArPlus: a gate or CV input. Preview: a step-sequencer row. |
+| `io.cv_in`      | control | A CV jack, in volts (`Patch::setCv`). NT: a CV input bus. Daisy, ArPlus and AMYboard: a CV jack (`cv:N`). Preview: its test signal (gates, clock, V/oct lines, random, envelope, LFO), the same C++ for every render, with a live sparkline on the node. |
 | `io.audio_in`   | audio   | NT: an input bus. ArPlus: audio in. Preview: a 110 Hz sine. |
 | `io.audio_out`  | audio   | NT: an output bus with add/replace mode. ArPlus: L/R out. |
 

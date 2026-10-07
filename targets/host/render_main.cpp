@@ -10,6 +10,7 @@
 //   input sine 110    audio inputs: "sine <hz>" or "silence" (default)
 //   <t> param <index> <value>
 //   <t> trig <index> [velocity]
+//   <t> cv <index> <volts>
 // Events take effect at the first block starting at or after time t.
 //
 // The including main.cpp defines FD_PATCH_NS and includes the patch first.
@@ -29,7 +30,7 @@ namespace {
 
 struct Event {
   double t;
-  int kind;  // 0 = param, 1 = trig
+  int kind;  // 0 = param, 1 = trig, 2 = cv
   int index;
   float value;
 };
@@ -113,8 +114,8 @@ int main(int argc, char** argv) {
     else if (!strcmp(w0, "input")) {
       if (sscanf(line, " input %63s %f", w1, &v) >= 1 && !strcmp(w1, "sine")) input_hz = v;
     } else if (sscanf(line, " %lf %63s %d %f", &t, w1, &idx, &v) >= 3) {
-      Event e = {t, !strcmp(w1, "trig") ? 1 : 0, idx, v};
-      if (strcmp(w1, "trig") && strcmp(w1, "param")) {
+      Event e = {t, !strcmp(w1, "trig") ? 1 : !strcmp(w1, "cv") ? 2 : 0, idx, v};
+      if (strcmp(w1, "trig") && strcmp(w1, "param") && strcmp(w1, "cv")) {
         fprintf(stderr, "%s:%d: unknown event '%s'\n", argv[1], lineno, w1);
         return 1;
       }
@@ -151,6 +152,7 @@ int main(int argc, char** argv) {
     while (next < events.size() && events[next].t <= t + 1e-12) {
       const Event& e = events[next++];
       if (e.kind == 1) patch.trigger(e.index, e.value);
+      else if (e.kind == 2) patch.setCv(e.index, e.value);
       else patch.setParam(e.index, e.value);
     }
     for (int i = 0; i < n; ++i) {

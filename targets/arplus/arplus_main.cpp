@@ -107,6 +107,11 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     hw.ProcessAudioProbe(in[0][size - 1]);
     UpdateParams();
   }
+  // CV inputs in volts; unpatched jacks read 0 V (the probe pattern is not CV).
+  for (int k = 0; k < Patch::kNumCvIn; ++k) {
+    const int c = kFdCvSource[k];
+    if (c >= 0) patch.setCv(k, hw.cv_plugged[c] ? hw.ReadCvNow(c) : 0.0f);
+  }
   DetectTriggers();
 
   float buf[Patch::kNumAudioOut > 0 ? Patch::kNumAudioOut : 1][kBlockSize];

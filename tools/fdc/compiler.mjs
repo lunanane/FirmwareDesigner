@@ -259,11 +259,35 @@ export function addProbes(graph, sources, lib) {
   return { graph: g, probes };
 }
 
-// Compile for the editor: audition in place, add probes, report what the
-// preview build needs (r.preview: the graph to build for the host).
+// Preview only: each CV In with a test signal (props.sim) becomes that
+// sim.stimulus node under the same id, so rates and probes keep mapping onto
+// the CV In on screen. Device builds keep io.cv_in and read the real jack.
+export function simulateCvIns(graph, lib) {
+  const g = JSON.parse(JSON.stringify(graph));
+  const def = lib.nodes.get('io.cv_in');
+  const rename = new Map();
+  for (const [id, n] of Object.entries(g.nodes)) {
+    if (n.type !== 'io.cv_in') continue;
+    const p = (k) => (n.props && n.props[k] !== undefined ? n.props[k] : def.props[k].default);
+    if (p('sim') === 'none') continue;
+    g.nodes[id] = { type: 'sim.stimulus', props: { kind: p('sim') }, pos: n.pos,
+      values: { rate: p('sim_rate'), level: p('sim_level'), offset: p('sim_offset'), shape: p('sim_shape'), seed: p('sim_seed') } };
+    rename.set(`${id}.volts`, `${id}.out`);
+  }
+  g.edges = (g.edges || []).map(([a, b]) => [rename.get(a) || a, b]);
+  return { graph: g, rename };
+}
+
+// Compile for the editor: audition in place, simulate CV inputs, add probes,
+// report what the preview build needs (r.preview: the graph to build).
 export function compileForEditor(graph, lib, opts = {}) {
   const a = wrapForAudition(graph);
-  const p = addProbes(a.graph, opts.probes, lib);
+  const s = simulateCvIns(a.graph, lib);
+  const asked = opts.probes || [];
+  const p = addProbes(s.graph, asked.map((src) => s.rename.get(src) || src), lib);
+  // Report probes under the names the editor used.
+  const back = new Map([...s.rename].map(([k, v]) => [v, k]));
+  p.probes = p.probes.map((pr) => ({ ...pr, source: back.get(pr.source) || pr.source }));
   const r = compile(p.graph, lib, opts);
   r.info.audition = a.audition;
   r.info.probes = p.probes;
@@ -339,6 +363,7 @@ export function compile(graph, lib, opts = {}) {
       const t = n.type;
       if (n.def.role === 'param') mk(n, { kind: 'io', ins: [], outs: ['value'], rateSpec: 'control' });
       else if (n.def.role === 'trigger') mk(n, { kind: 'io', ins: [], outs: ['trig', 'velocity'], rateSpec: 'control' });
+      else if (n.def.role === 'cv') mk(n, { kind: 'io', ins: [], outs: ['volts'], rateSpec: 'control' });
       else if (t === 'io.audio_in') mk(n, { kind: 'io', ins: [], outs: ['out'], rateSpec: 'audio' });
       else if (t === 'io.audio_out') mk(n, { kind: 'io', ins: ['in'], outs: [], rateSpec: 'audio', sink: true });
       else throw new CompileError(`builtin ${t} is not supported by this compiler`, n.where);
@@ -417,7 +442,8 @@ export function compile(graph, lib, opts = {}) {
     else if (R[it.rateSpec] !== undefined) it.rate = R[it.rateSpec];
     else throw new CompileError(`unknown rate "${it.rateSpec}"`, it.node.def.origin);
     rs.forEach((r, k) => {
-      if (r > it.rate) {
+      // A block method samples audio-rate inputs once per block (see ref()).
+      if (r > it.rate && it.kind !== 'block') {
         const s = it.src[k];
         throw new CompileError(`${s.node.id}.${s.port} is audio-rate but ${it.node.id}.${it.ins[k]} ` +
           `${it.kind === 'block' ? '(block method input)' : ''} only accepts ${RATE_NAMES[it.rate]}-rate values`);
@@ -477,7 +503,13 @@ export function compile(graph, lib, opts = {}) {
     const p = s.item;
     const r = outRate(p);
     let e;
-    if (p.kind === 'block') e = `${bname(s.node, s.port)}[i]`;
+    if (consumer.kind === 'block' && r === R.audio) {
+      // Audio into a block method's scalar input, sampled once per block: a
+      // trigger counts if it fired anywhere in the block, a value is the
+      // block's last sample.
+      const buf = bname(s.node, s.port);
+      e = s.type === 'trig' || s.type === 'bool' ? `fd::AnyTrue(${buf}, n)` : `${buf}[n - 1]`;
+    } else if (p.kind === 'block') e = `${bname(s.node, s.port)}[i]`;
     else if (r === R.audio) {
       e = consumer.kind !== 'block' && consumer.seg === p.seg ? vname(s.node, s.port) : `${bname(s.node, s.port)}[i]`;
     } else e = vname(s.node, s.port);
@@ -490,14 +522,15 @@ export function compile(graph, lib, opts = {}) {
   };
 
   // Patch-level IO.
-  const params = [], triggers = [];
+  const params = [], triggers = [], cvIns = [];
   let nAudioIn = 0, nAudioOut = 0;
   const outChannels = new Map();
   for (const n of flat.nodes) {
     const role = n.def.role;
-    if (!n.items.some((i) => live.has(i)) && role !== 'param' && role !== 'trigger') continue;
+    if (!n.items.some((i) => live.has(i)) && role !== 'param' && role !== 'trigger' && role !== 'cv') continue;
     if (role === 'param') params.push(n);
     else if (role === 'trigger') triggers.push(n);
+    else if (role === 'cv') cvIns.push(n);
     else if (n.type === 'io.audio_in') nAudioIn = Math.max(nAudioIn, (n.props.channel | 0) + 1);
     else if (n.type === 'io.audio_out') {
       const ch = n.props.channel | 0;
@@ -510,6 +543,7 @@ export function compile(graph, lib, opts = {}) {
   }
   params.forEach((n, k) => (n.ioIndex = k));
   triggers.forEach((n, k) => (n.ioIndex = k));
+  cvIns.forEach((n, k) => (n.ioIndex = k));
 
   // Emit one item.
   const emitItem = (it, member) => {
@@ -522,7 +556,8 @@ export function compile(graph, lib, opts = {}) {
       else if (n.def.role === 'trigger') {
         lines.push(`const bool ${vname(n, 'trig')} = trig_[${n.ioIndex}];`);
         lines.push(`const float ${vname(n, 'velocity')} = vel_[${n.ioIndex}];`);
-      } else if (n.type === 'io.audio_in') lines.push(`const float ${vname(n, 'out')} = in[${n.props.channel | 0}][i];`);
+      } else if (n.def.role === 'cv') lines.push(`const float ${vname(n, 'volts')} = cv_[${n.ioIndex}];`);
+      else if (n.type === 'io.audio_in') lines.push(`const float ${vname(n, 'out')} = in[${n.props.channel | 0}][i];`);
       else if (n.type === 'io.audio_out') lines.push(`out[${n.props.channel | 0}][i] = ${ref(it.src[0], it, where)};`);
     } else if (it.kind === 'pure') {
       const used = new Set();
@@ -616,22 +651,27 @@ export function compile(graph, lib, opts = {}) {
   h.push('struct Patch {');
   h.push(`  static const int kNumParams = ${P};`);
   h.push(`  static const int kNumTriggers = ${T};`);
+  h.push(`  static const int kNumCvIn = ${cvIns.length};`);
   h.push(`  static const int kNumAudioIn = ${nAudioIn};`);
   h.push(`  static const int kNumAudioOut = ${nAudioOut};`);
   h.push(`  static const fd::ParamInfo kParams[${Math.max(P, 1)}];`);
-  h.push(`  static const fd::TriggerInfo kTriggers[${Math.max(T, 1)}];`, '');
+  h.push(`  static const fd::TriggerInfo kTriggers[${Math.max(T, 1)}];`);
+  h.push(`  static const fd::CvInfo kCvIns[${Math.max(cvIns.length, 1)}];`, '');
   h.push('  void init(float sampleRate);');
   h.push('  void setParam(int i, float v) { if (i >= 0 && i < kNumParams) p_[i] = v; }');
   h.push('  float param(int i) const { return i >= 0 && i < kNumParams ? p_[i] : 0.0f; }');
   h.push('  void trigger(int i, float velocity) {');
   h.push('    if (i >= 0 && i < kNumTriggers) { trig_[i] = true; vel_[i] = velocity; }');
   h.push('  }');
+  h.push('  // A CV input jack, in volts (held until the next call).');
+  h.push('  void setCv(int i, float volts) { if (i >= 0 && i < kNumCvIn) cv_[i] = volts; }');
   h.push('  // n <= FD_MAX_BLOCK. in[kNumAudioIn][n], out[kNumAudioOut][n].');
   h.push('  void process(const float* const* in, float* const* out, int n);', '');
   h.push('  fd::Context ctx_;');
   h.push(`  float p_[${Math.max(P, 1)}];`);
   h.push(`  bool trig_[${Math.max(T, 1)}];`);
   h.push(`  float vel_[${Math.max(T, 1)}];`);
+  h.push(`  float cv_[${Math.max(cvIns.length, 1)}];`);
   if (nodeMembers.length) h.push('', '  // Node state', ...nodeMembers);
   if (initMembers.length) h.push('', '  // Values computed once at init', ...initMembers);
   h.push('};', '', `}  // namespace ${name}`, '}  // namespace fdgen', '', `#endif  // ${guard}`, '');
@@ -654,6 +694,11 @@ export function compile(graph, lib, opts = {}) {
   c.push(`const fd::TriggerInfo Patch::kTriggers[${Math.max(T, 1)}] = {`);
   if (!T) c.push('  {""},');
   for (const n of triggers) c.push(`  {${cstr(n.props.name)}},`);
+  c.push('};');
+  const CV_MODES = ['bipolar5', 'unipolar5', 'unipolar10', 'voct', 'gate'];
+  c.push(`const fd::CvInfo Patch::kCvIns[${Math.max(cvIns.length, 1)}] = {`);
+  if (!cvIns.length) c.push('  {"", 0},');
+  for (const n of cvIns) c.push(`  {${cstr(n.props.name)}, ${Math.max(0, CV_MODES.indexOf(n.props.mode))}},`);
   c.push('};', '');
 
   c.push('void Patch::init(float sampleRate) {');
@@ -661,6 +706,7 @@ export function compile(graph, lib, opts = {}) {
   for (const s of onInit) c.push(`  ${s}`);
   c.push('  for (int k = 0; k < kNumParams; ++k) p_[k] = kParams[k].def;');
   c.push('  for (int k = 0; k < kNumTriggers; ++k) { trig_[k] = false; vel_[k] = 0.0f; }');
+  c.push('  for (int k = 0; k < kNumCvIn; ++k) cv_[k] = 0.0f;');
   for (const n of liveNodes) if (n.def.kind === 'cpp') c.push(`  ${n.cid}.init(ctx_);`);
   if (initItems.length) {
     c.push('  // init-rate values');
@@ -718,6 +764,7 @@ export function compile(graph, lib, opts = {}) {
       name,
       params: params.map((n) => ({ ...n.props, id: n.id, widget: n.def.widget || 'param' })),
       triggers: triggers.map((n) => ({ name: n.props.name, id: n.id, widget: n.def.widget || 'trigger' })),
+      cvIns: cvIns.map((n) => ({ name: n.props.name, id: n.id, mode: n.props.mode })),
       audioIn: nAudioIn,
       audioOut: nAudioOut,
       nodeRates,

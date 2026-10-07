@@ -56,12 +56,29 @@ const loopOf = (src) => src.slice(src.indexOf('for (int i = 0; i < n; ++i)'));
   check('svf coeffs at init for literals', lit && /void Patch::init[\s\S]*n_f\.coeffs\(0\.01f, 0\.707f\)[\s\S]*void Patch::process/.test(lit.source));
 }
 
-// Audio into a control-only input is an error naming both ends.
+// Audio into a block method's scalar input is sampled once per block: a
+// value takes the block's last sample, a trigger fires if it fired anywhere.
 {
-  const { err } = tryCompile(graph({
-    nz: { type: 'noise.white' }, bd: { type: 'plaits.analog_bass_drum_native' }, o: { type: 'io.audio_out' },
-  }, [['nz.out', 'bd.tone'], ['bd.out', 'o.in']]));
-  check('audio into block-method input is rejected', err && /nz\.out is audio-rate/.test(err) && /bd\.tone/.test(err), err);
+  const { r, err } = tryCompile(graph({
+    nz: { type: 'noise.white' }, g: { type: 'cv.gate_to_trig' }, bd: { type: 'plaits.analog_bass_drum_native' },
+    o: { type: 'io.audio_out' },
+  }, [['nz.out', 'bd.tone'], ['nz.out', 'g.volts'], ['g.trig', 'bd.trig'], ['bd.out', 'o.in']]));
+  check('audio into a block input is sampled per block',
+    r && /n_bd\.render<0>\(fd::AnyTrue\(b_g_trig, n\), [^,]+, [^,]+, b_nz_out\[n - 1\]/.test(r.source), err || (r && r.source));
+}
+
+// Audio into a fixed control-rate method is an error naming both ends.
+{
+  const lib2 = { ...lib, nodes: new Map(lib.nodes) };
+  lib2.nodes.set('test.ctl', { type: 'test.ctl', kind: 'cpp', cpp: 'Ctl', props: {}, origin: 'test',
+    inputs: [{ name: 'x', type: 'float', default: 0 }], outputs: [{ name: 'y', type: 'float' }],
+    methods: [{ name: 'step', rate: 'control', in: ['x'], out: ['y'] }] });
+  let err;
+  try {
+    compile(graph({ nz: { type: 'noise.white' }, c: { type: 'test.ctl' }, o: { type: 'io.audio_out' } },
+      [['nz.out', 'c.x'], ['c.y', 'o.in']]), lib2);
+  } catch (e) { err = e.message; }
+  check('audio into a control-rate method is rejected', err && /nz\.out is audio-rate/.test(err) && /c\.x/.test(err), err);
 }
 
 // One source per input.

@@ -447,6 +447,79 @@
       ],
       "role": "trigger",
       "widget": "button"
+    },
+    {
+      "type": "io.cv_in",
+      "label": "CV In",
+      "category": "IO",
+      "builtin": true,
+      "role": "cv",
+      "widget": "cv",
+      "doc": "A CV input jack, in volts. On the device it reads the jack the board binds it to (cv:N); in the preview it plays its test signal (sim) instead, so the patch can be tried with gates, V/oct melodies, random CV, envelopes or LFOs. mode says what the jack carries (display range, NT units).",
+      "props": {
+        "name": {
+          "type": "string",
+          "default": "CV"
+        },
+        "mode": {
+          "type": "enum",
+          "options": [
+            "bipolar5",
+            "unipolar5",
+            "unipolar10",
+            "voct",
+            "gate"
+          ],
+          "default": "bipolar5"
+        },
+        "sim": {
+          "type": "enum",
+          "options": [
+            "gates",
+            "clock",
+            "voct_arp",
+            "voct_pent",
+            "voct_octaves",
+            "voct_random",
+            "random",
+            "envelope",
+            "lfo",
+            "constant",
+            "none"
+          ],
+          "default": "lfo"
+        },
+        "sim_rate": {
+          "type": "float",
+          "default": 2,
+          "doc": "Hz"
+        },
+        "sim_level": {
+          "type": "float",
+          "default": 5,
+          "doc": "volts"
+        },
+        "sim_offset": {
+          "type": "float",
+          "default": 0,
+          "doc": "volts"
+        },
+        "sim_shape": {
+          "type": "float",
+          "default": 0.5
+        },
+        "sim_seed": {
+          "type": "int",
+          "default": 1
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "volts",
+          "type": "float"
+        }
+      ]
     }
   ]
 }

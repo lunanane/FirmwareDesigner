@@ -4,7 +4,7 @@
 // "nt_glue.h" (generated per graph by tools/fdc/targets/distingnt.mjs: GUID,
 // names and the static _NT_parameter table).
 //
-// Parameters: [trigger inputs][audio inputs][audio outputs + mode][patch params]
+// Parameters: [trigger inputs][CV inputs][audio inputs][audio outputs + mode][patch params]
 // Triggers:   CV bus rising edge (> 1 V, re-arm < 0.5 V), sample-accurate:
 //             the block is split at the edge. MIDI note-on from C1 (36)
 //             upwards fires trigger 0, 1, ... with velocity / 127.
@@ -132,7 +132,7 @@ void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
         }
       }
     }
-    if (edgeAt == pos) {
+    if (edgeAt == pos && edgeTrig >= 0) {
       patch.trigger(edgeTrig, edgeVel);
       a->trigHigh[edgeTrig] = true;
       continue;  // rescan the same position for other triggers
@@ -145,6 +145,8 @@ void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
         if (a->trigHigh[t] && bus[i] < kTrigOffVolts) a->trigHigh[t] = false;
       }
     }
+    // CV inputs: the bus value (volts) at the start of each piece.
+    for (int k = 0; k < Patch::kNumCvIn; ++k) patch.setCv(k, busFrames[(a->v[kFdParamCvBase + k] - 1) * numFrames + pos]);
     const float* inSeg[Patch::kNumAudioIn > 0 ? Patch::kNumAudioIn : 1];
     for (int c = 0; c < Patch::kNumAudioIn; ++c) inSeg[c] = in[c] + pos;
     patch.process(inSeg, out, n);

@@ -53,14 +53,16 @@ function glue(graph, info) {
   L.push(`#define FD_NT_NAME ${cstr(opt.name || graph.label || graph.name)}`);
   L.push(`#define FD_NT_DESCRIPTION ${cstr(opt.description || graph.doc || 'Built with FirmwareDesigner')}`);
   L.push(`#define FD_NT_TAGS ${NT_TAGS[opt.tags || 'instrument'] || 'kNT_tagInstrument'}`);
-  const T = info.triggers.length, I = info.audioIn, O = info.audioOut;
+  const T = info.triggers.length, C = (info.cvIns || []).length, I = info.audioIn, O = info.audioOut;
   L.push(`static const int kFdParamTrigBase = 0;`);
-  L.push(`static const int kFdParamInBase = ${T};`);
-  L.push(`static const int kFdParamOutBase = ${T + I};`);
-  L.push(`static const int kFdParamPatchBase = ${T + I + 2 * O};`);
+  L.push(`static const int kFdParamCvBase = ${T};`);
+  L.push(`static const int kFdParamInBase = ${T + C};`);
+  L.push(`static const int kFdParamOutBase = ${T + C + I};`);
+  L.push(`static const int kFdParamPatchBase = ${T + C + I + 2 * O};`);
   L.push('static const _NT_parameter kFdParameters[] = {');
   info.triggers.forEach((t, k) => L.push(`  NT_PARAMETER_CV_INPUT(${cstr(t.name + ' in')}, 1, ${Math.min(12, 1 + k)})`));
-  for (let c = 0; c < I; ++c) L.push(`  NT_PARAMETER_AUDIO_INPUT(${cstr(`Audio in ${c + 1}`)}, 1, ${Math.min(12, 1 + T + c)})`);
+  (info.cvIns || []).forEach((c, k) => L.push(`  NT_PARAMETER_CV_INPUT(${cstr(c.name + ' CV')}, 1, ${Math.min(12, 1 + T + k)})`));
+  for (let c = 0; c < I; ++c) L.push(`  NT_PARAMETER_AUDIO_INPUT(${cstr(`Audio in ${c + 1}`)}, 1, ${Math.min(12, 1 + T + C + c)})`);
   for (let c = 0; c < O; ++c) L.push(`  NT_PARAMETER_AUDIO_OUTPUT_WITH_MODE(${cstr(`Out ${c + 1}`)}, 1, ${13 + c})`);
   const scales = [];
   for (const p of info.params) {

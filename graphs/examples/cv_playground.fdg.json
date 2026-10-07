@@ -1,0 +1,263 @@
+{
+  "format": "fd-graph/1",
+  "name": "cv_playground",
+  "label": "FD CV Playground",
+  "doc": "Five CV inputs, each previewed with its own test signal: a V/oct pentatonic line and gates play a Felucca string, an envelope opens its brightness, random CV moves its structure, and a clock drives the Plaits kick. On the module the same CV Ins read real jacks.",
+  "targets": {
+    "distingnt": {
+      "guid": "FdCv"
+    },
+    "seed": {
+      "bind": {
+        "Pitch": "cv:0",
+        "Gate": "cv:1"
+      }
+    }
+  },
+  "probes": [
+    "pitch.volts",
+    "gate.volts"
+  ],
+  "nodes": {
+    "pitch": {
+      "type": "io.cv_in",
+      "props": {
+        "name": "Pitch",
+        "mode": "voct",
+        "sim": "voct_pent",
+        "sim_rate": 4,
+        "sim_offset": 0
+      },
+      "pos": [
+        40,
+        32
+      ]
+    },
+    "gate": {
+      "type": "io.cv_in",
+      "props": {
+        "name": "Gate",
+        "mode": "gate",
+        "sim": "gates",
+        "sim_rate": 4,
+        "sim_level": 5,
+        "sim_shape": 0.35
+      },
+      "pos": [
+        256,
+        32
+      ]
+    },
+    "env": {
+      "type": "io.cv_in",
+      "props": {
+        "name": "Envelope",
+        "mode": "unipolar5",
+        "sim": "envelope",
+        "sim_rate": 0.5,
+        "sim_level": 5,
+        "sim_shape": 0.3
+      },
+      "pos": [
+        472,
+        32
+      ]
+    },
+    "rnd": {
+      "type": "io.cv_in",
+      "props": {
+        "name": "Random",
+        "mode": "unipolar5",
+        "sim": "random",
+        "sim_rate": 1,
+        "sim_level": 5,
+        "sim_shape": 0.6,
+        "sim_seed": 7
+      },
+      "pos": [
+        688,
+        32
+      ]
+    },
+    "clock": {
+      "type": "io.cv_in",
+      "props": {
+        "name": "Clock",
+        "mode": "gate",
+        "sim": "clock",
+        "sim_rate": 2,
+        "sim_level": 5
+      },
+      "pos": [
+        904,
+        32
+      ]
+    },
+    "f0": {
+      "type": "cv.voct_to_f0",
+      "values": {
+        "base": 130.81
+      },
+      "pos": [
+        40,
+        152
+      ]
+    },
+    "pluck": {
+      "type": "cv.gate_to_trig",
+      "pos": [
+        256,
+        152
+      ]
+    },
+    "bright": {
+      "type": "cv.scale",
+      "values": {
+        "min": 0.25,
+        "max": 0.95
+      },
+      "pos": [
+        472,
+        152
+      ]
+    },
+    "struct": {
+      "type": "cv.scale",
+      "values": {
+        "min": 0.3,
+        "max": 0.75
+      },
+      "pos": [
+        688,
+        152
+      ]
+    },
+    "beat": {
+      "type": "cv.gate_to_trig",
+      "pos": [
+        904,
+        152
+      ]
+    },
+    "string": {
+      "type": "felucca.string",
+      "values": {
+        "damping": 0.72,
+        "pos": 0.22
+      },
+      "pos": [
+        40,
+        256
+      ]
+    },
+    "kick": {
+      "type": "plaits.analog_bass_drum",
+      "values": {
+        "f0": 0.00104,
+        "decay": 0.45,
+        "tone": 0.4,
+        "self_fm": 0.3
+      },
+      "pos": [
+        904,
+        256
+      ]
+    },
+    "mix": {
+      "type": "core.code",
+      "props": {
+        "code": "out left = 0.8 * string + 0.6 * kick\nout right = 0.8 * string + 0.6 * kick"
+      },
+      "pos": [
+        40,
+        368
+      ]
+    },
+    "out_l": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 0
+      },
+      "pos": [
+        40,
+        464
+      ]
+    },
+    "out_r": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 1
+      },
+      "pos": [
+        256,
+        464
+      ]
+    }
+  },
+  "edges": [
+    [
+      "pitch.volts",
+      "f0.volts"
+    ],
+    [
+      "gate.volts",
+      "pluck.volts"
+    ],
+    [
+      "env.volts",
+      "bright.volts"
+    ],
+    [
+      "rnd.volts",
+      "struct.volts"
+    ],
+    [
+      "clock.volts",
+      "beat.volts"
+    ],
+    [
+      "f0.f0",
+      "string.f0"
+    ],
+    [
+      "pluck.trig",
+      "string.trig"
+    ],
+    [
+      "pluck.velocity",
+      "string.accent"
+    ],
+    [
+      "bright.out",
+      "string.brightness"
+    ],
+    [
+      "struct.out",
+      "string.structure"
+    ],
+    [
+      "beat.trig",
+      "kick.trig"
+    ],
+    [
+      "beat.velocity",
+      "kick.accent"
+    ],
+    [
+      "string.out",
+      "mix.string"
+    ],
+    [
+      "kick.out",
+      "mix.kick"
+    ],
+    [
+      "mix.left",
+      "out_l.in"
+    ],
+    [
+      "mix.right",
+      "out_r.in"
+    ]
+  ]
+}

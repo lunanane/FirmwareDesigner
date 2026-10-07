@@ -57,10 +57,23 @@ struct ParamInfo {
   const char* const* enumStrings;  // non-null for enum params
 };
 
+// One io.cv_in node: a CV jack, in volts.
+struct CvInfo {
+  const char* name;
+  uint8_t mode;              // 0 bipolar5, 1 unipolar5, 2 unipolar10, 3 voct, 4 gate
+};
+
 // One io.trigger node.
 struct TriggerInfo {
   const char* name;
 };
+
+// A trigger buffer sampled once per block (audio-rate trigger into a block
+// node): did it fire anywhere in the block?
+FD_INLINE bool AnyTrue(const float* b, int n) {
+  for (int i = 0; i < n; ++i) if (b[i] != 0.0f) return true;
+  return false;
+}
 
 // Bump allocator over a caller-provided region (SDRAM on Daisy, DRAM on the
 // disting NT). Generated init() carves node buffers out of it.

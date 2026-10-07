@@ -219,6 +219,7 @@ void AudioTask(void*) {
       in_r[i] = ibuf[2 * i + 1] * in_scale;
     }
     for (int i = 0; i < Patch::kNumParams; ++i) if (kFdParamCv[i] >= 0) patch.setParam(i, param_value[i]);
+    for (int k = 0; k < Patch::kNumCvIn; ++k) if (kFdCvIn[k] >= 0) patch.setCv(k, cv_volts[kFdCvIn[k]]);
     for (int t = 0; t < Patch::kNumTriggers; ++t) {
       const uint32_t s = trig_seq[t];
       if (s != seen[t]) { seen[t] = s; patch.trigger(t, trig_vel[t]); }

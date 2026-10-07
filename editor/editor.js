@@ -268,6 +268,10 @@ function edgePath(x1, y1, x2, y2) {
 
 const rateOf = (id) => (S.info && S.info.nodeRates ? S.info.nodeRates[id] : undefined);
 const probeList = () => (S.graph.probes || []).filter((s) => S.graph.nodes[splitEnd(s)[0]]);
+// What the preview renders: the visible probes plus every CV In (for the
+// sparkline on its widget).
+const previewProbes = () => [...new Set([...probeList(),
+  ...Object.entries(S.graph.nodes).filter(([, n]) => n.type === 'io.cv_in').map(([id]) => `${id}.volts`)])];
 const valueOf = (n) => {
   const name = propOf(n, 'name');
   return S.values[name] !== undefined ? S.values[name] : Number(propOf(n, 'default') ?? 0);
@@ -344,8 +348,10 @@ function renderNodes() {
     el('rect', { class: 'rateBar', x: 0, y: 0, width: 3, height: h, rx: 1.5 }, grp);
     if (wk) {
       drawWidget(el, grp, wk, { w, h, value: valueOf(n), min: Number(propOf(n, 'min') ?? 0), max: Number(propOf(n, 'max') ?? 1),
-        decimals: propOf(n, 'decimals'), unit: propOf(n, 'unit'), name: propOf(n, 'name'), pressed: S.pressed === id });
-      el('rect', { class: 'widgetHit', x: 4, y: 6, width: w - 8, height: h - 12, 'data-widget': id }, grp);
+        decimals: propOf(n, 'decimals'), unit: propOf(n, 'unit'), name: propOf(n, 'name'), pressed: S.pressed === id,
+        mode: propOf(n, 'mode'), sim: propOf(n, 'sim'), rate: propOf(n, 'sim_rate'), sum: S.probeData[`${id}.volts`] });
+      // CV Ins are not dragged like knobs: their body moves the node.
+      if (wk !== 'cv') el('rect', { class: 'widgetHit', x: 4, y: 6, width: w - 8, height: h - 12, 'data-widget': id }, grp);
     } else if (isCode(n)) {
       tokens(codeLines(n).join('\n')).forEach((line, k) => {
         const t = el('text', { class: 'codeText', x: 10, y: 19 + k * CODE_LINE_H }, grp);
@@ -717,7 +723,7 @@ async function fireButton(n) {
   if (ti < 0) return;
   ensureAudio();
   const L = ['length 2', 'block 16', 'input sine 110', ...paramScoreLines(), `0 trig ${ti} 1`];
-  const r = await api('/api/preview', { graph: S.graph, score: L.join('\n') + '\n', probes: probeList() });
+  const r = await api('/api/preview', { graph: S.graph, score: L.join('\n') + '\n', probes: previewProbes() });
   if (!r.ok) return log(`${r.error}\n${r.log || ''}`, 'err');
   const dec = decodeWav(r.wav);
   const src = S.audio.ctx.createBufferSource();
@@ -1262,6 +1268,21 @@ function inspectNode(box, id) {
       }));
     }
   }
+  if (d.role === 'cv') {
+    // Test-signal rate from the preview tempo.
+    const bpm = Math.max(40, Math.min(300, Number($('bpm').value) || 120));
+    const bar = document.createElement('div');
+    bar.className = 'btnRow';
+    bar.insertAdjacentHTML('beforeend', '<small>rate at ' + bpm + ' BPM:</small>');
+    for (const [label, perBeat] of [['1 bar', 0.25], ['1/4', 1], ['1/8', 2], ['1/16', 4]]) {
+      button(bar, label, `sim_rate = ${label} at the preview tempo`, () => {
+        snapshot();
+        n.props = { ...(n.props || {}), sim_rate: +((bpm / 60) * perBeat).toFixed(4) };
+        changed();
+      });
+    }
+    box.appendChild(bar);
+  }
   const inputs = ins(n);
   if (inputs.length) {
     sect(box, 'Inputs');
@@ -1484,7 +1505,7 @@ async function renderPreview() {
   rendering = true;
   $('previewStatus').textContent = 'rendering…';
   try {
-    const r = await api('/api/preview', { graph: S.graph, score: buildScore(), probes: probeList() });
+    const r = await api('/api/preview', { graph: S.graph, score: buildScore(), probes: previewProbes() });
     if (!r.ok) {
       $('previewStatus').textContent = 'failed';
       log(`${r.error}\n${r.log || ''}`, 'err');
@@ -1496,6 +1517,7 @@ async function renderPreview() {
     for (const p of S.render.probes) S.probeData[p.source] = summarize(S.render.data, S.render.channels, p.channel);
     restartAudio();
     renderScopes();
+    renderNodes();
   } finally {
     rendering = false;
     if (renderAgain) { renderAgain = false; renderPreview(); }
@@ -1558,9 +1580,10 @@ function animatePlayheads() {
   const A = S.audio;
   if (A && A.playing && A.dur) {
     const u = ((A.ctx.currentTime - A.t0) % A.dur) / A.dur;
-    for (const ph of $('scopes').querySelectorAll('[data-playhead]')) {
-      ph.setAttribute('x1', u * SCOPE_W);
-      ph.setAttribute('x2', u * SCOPE_W);
+    for (const ph of $('world').querySelectorAll('[data-playhead]')) {
+      const x = Number(ph.dataset.x0 || 0) + u * Number(ph.dataset.w || SCOPE_W);
+      ph.setAttribute('x1', x);
+      ph.setAttribute('x2', x);
     }
   }
   requestAnimationFrame(animatePlayheads);

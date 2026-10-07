@@ -159,6 +159,7 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
   if (++control_phase >= kControlEvery) {
     control_phase = 0;
     ReadControls();
+    for (int k = 0; k < Patch::kNumCvIn; ++k) if (kFdCvSource[k] >= 0) patch.setCv(k, analog[kFdCvSource[k]]);
     UpdateParams();
     DetectTriggers();
   }

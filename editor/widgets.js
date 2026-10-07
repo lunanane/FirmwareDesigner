@@ -2,7 +2,10 @@
 // knob, encoder, slider, toggle, button. They compile to parameters /
 // triggers; here they set the preview value directly.
 
+import { wavePath } from './probes.js';
+
 export const WIDGET_SIZE = {
+  cv: [192, 70],
   knob: [84, 78],
   encoder: [84, 78],
   slider: [168, 50],
@@ -19,6 +22,10 @@ function arc(cx, cy, r, a0, a1) {
   return `M${x0.toFixed(2)},${y0.toFixed(2)}A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
 }
 
+const CV_MODE = { bipolar5: '±5 V', unipolar5: '0–5 V', unipolar10: '0–10 V', voct: 'V/oct', gate: 'gate' };
+const SIM_LABEL = { gates: 'gates', clock: 'clock', voct_arp: 'arpeggio', voct_pent: 'pentatonic line', voct_octaves: 'octaves',
+  voct_random: 'random notes', random: 'random S&H', envelope: 'envelope', lfo: 'LFO', constant: 'constant', none: 'no test signal' };
+
 export const norm = (v, lo, hi) => (hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : 0);
 
 export function fmt(v, decimals) {
@@ -27,7 +34,7 @@ export function fmt(v, decimals) {
 }
 
 // Draws into SVG group g (node-local coordinates). el(tag, attrs, parent).
-export function drawWidget(el, g, kind, { w, h, value, min, max, decimals, unit, name, pressed }) {
+export function drawWidget(el, g, kind, { w, h, value, min, max, decimals, unit, name, pressed, ...extra }) {
   const u = norm(value, min, max);
   el('text', { class: 'wName', x: 8, y: 14 }, g).textContent = name;
   const unitText = unit && unit !== 'none' ? ({ hz: ' Hz', percent: '%', semitones: ' st', db: ' dB', ms: ' ms', seconds: ' s', volts: ' V' }[unit] || '') : '';
@@ -59,6 +66,22 @@ export function drawWidget(el, g, kind, { w, h, value, min, max, decimals, unit,
     const on = u >= 0.5;
     el('rect', { class: on ? 'wSwitchOn' : 'wSwitch', x: w - 40, y: 9, width: 30, height: 17, rx: 8.5 }, g);
     el('circle', { class: 'wSwitchKnob', cx: on ? w - 18.5 : w - 31.5, cy: 17.5, r: 6.5 }, g);
+  } else if (kind === 'cv') {
+    // A jack: mode, the preview's test signal and its live sparkline.
+    el('circle', { class: 'wJack', cx: w - 16, cy: 12, r: 6 }, g);
+    el('circle', { class: 'wJackHole', cx: w - 16, cy: 12, r: 2.6 }, g);
+    el('text', { class: 'wValue', x: w - 28, y: 15, 'text-anchor': 'end' }, g).textContent = CV_MODE[extra.mode] || '';
+    const sim = extra.sim || 'none';
+    el('text', { class: 'wSim', x: 8, y: h - 7 }, g).textContent = sim === 'none' ? 'preview: no test signal'
+      : `preview: ${SIM_LABEL[sim] || sim} · ${fmt(extra.rate, 2)} Hz`;
+    const bx = 8, by = 20, bw = w - 16, bh = h - 34;
+    el('rect', { class: 'wSpark', x: bx, y: by, width: bw, height: bh, rx: 2 }, g);
+    if (extra.sum) {
+      const scale = Math.max(extra.sum.peak, 0.5);
+      el('path', { class: 'wSparkWave', d: wavePath(extra.sum, bw, bh, scale), transform: `translate(${bx},${by})` }, g);
+      el('line', { class: 'playhead', x1: bx, y1: by, x2: bx, y2: by + bh, 'data-playhead': 1, 'data-x0': bx, 'data-w': bw }, g);
+      el('text', { class: 'wSparkPeak', x: bx + bw - 3, y: by + 9, 'text-anchor': 'end' }, g).textContent = `±${fmt(extra.sum.peak, 2)} V`;
+    }
   } else if (kind === 'button') {
     el('rect', { class: pressed ? 'wPadOn' : 'wPad', x: w - 44, y: 7, width: 36, height: 26, rx: 5 }, g);
   }

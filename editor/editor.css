@@ -147,6 +147,12 @@ main { display: grid; grid-template-columns: 200px 1fr 330px; min-height: 0; }
 .wSwitchOn { fill: var(--control); }
 .wSwitchKnob { fill: var(--text); }
 .wPad { fill: #3a4150; stroke: #4a5162; }
+.wJack { fill: #2b313c; stroke: #8b91a0; stroke-width: 1.5; }
+.wJackHole { fill: #0d0f12; }
+.node text.wSim { fill: var(--dim); font-size: 9.5px; }
+.wSpark { fill: #101216; stroke: #2f3542; }
+.wSparkWave { stroke: var(--control); stroke-width: 1; fill: none; }
+.node text.wSparkPeak { fill: #6f7891; font: 9px ui-monospace, Consolas, monospace; }
 .wPadOn { fill: var(--trig); stroke: var(--trig); }
 
 /* ---- frames */

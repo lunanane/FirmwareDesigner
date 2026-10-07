@@ -1,0 +1,22 @@
+{
+  "include": "fd/math.h",
+  "nodes": [
+    {"type": "cv.voct_to_f0", "label": "V/oct → f0", "category": "CV",
+     "doc": "1 V per octave to normalised frequency (Hz / sample rate). 0 V plays base (default C2 = 65.41 Hz).",
+     "include": "stmlib/dsp/units.h",
+     "sources": ["third_party/mi_drums/stmlib/dsp/units.cc"],
+     "inputs": [{"name": "volts", "type": "float", "default": 0, "min": -5, "max": 8}, {"name": "base", "type": "float", "default": 65.406, "min": 8, "max": 2000, "doc": "Hz at 0 V"}],
+     "outputs": [{"name": "f0", "type": "float", "expr": "({base} * stmlib::SemitonesToRatio({volts} * 12.0f) / ctx_.sampleRate)"}]},
+
+    {"type": "cv.scale", "label": "CV → Range", "category": "CV",
+     "doc": "Maps volts in [lo, hi] onto [min, max], clamped. E.g. 0..5 V onto a decay of 0..1.",
+     "inputs": [{"name": "volts", "type": "float", "default": 0}, {"name": "lo", "type": "float", "default": 0}, {"name": "hi", "type": "float", "default": 5},
+                {"name": "min", "type": "float", "default": 0}, {"name": "max", "type": "float", "default": 1}],
+     "outputs": [{"name": "out", "type": "float", "expr": "({min} + fd::clamp(({volts} - {lo}) / ({hi} - {lo}), 0.0f, 1.0f) * ({max} - {min}))"}]},
+
+    {"type": "cv.volts_to_semitones", "label": "V → semitones", "category": "CV",
+     "doc": "1 V per octave as semitones (12 per volt), for MIDI-note style maths.",
+     "inputs": [{"name": "volts", "type": "float", "default": 0}],
+     "outputs": [{"name": "semitones", "type": "float", "expr": "({volts} * 12.0f)"}]}
+  ]
+}

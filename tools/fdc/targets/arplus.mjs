@@ -41,6 +41,15 @@ function bindings(graph, info) {
     params[i] = pot === undefined ? { kind: 'none', index: 0 } : { kind: 'pot', index: pot };
     if (pot !== undefined) used.pot.add(pot);
   }
+  // CV inputs take CV jacks first (cv:N); the gates stay for triggers.
+  const cvins = (info.cvIns || []).map((c) => (bind[c.name] ? parseSrc(bind[c.name], c.name) : null));
+  for (const b of cvins) if (b && b.kind === 'cv') used.cv.add(b.index);
+  for (let i = 0; i < cvins.length; ++i) {
+    if (cvins[i]) continue;
+    const c = [0, 1, 2, 3, 4, 5].find((k) => !used.cv.has(k));
+    cvins[i] = c === undefined ? { kind: 'none', index: 0 } : { kind: 'cv', index: c };
+    if (c !== undefined) used.cv.add(c);
+  }
   for (let i = 0; i < trigs.length; ++i) {
     if (trigs[i] || info.triggers[i].widget !== 'button') continue;
     const btn = [0, 1, 2, 3, 4, 5, 6].find((k) => !used.button.has(k));
@@ -66,11 +75,13 @@ function bindings(graph, info) {
     `static const FdSource kFdParamSource[${Math.max(1, params.length)}] = {` +
       (params.map((b) => `{${K[b.kind]}, ${b.index}}`).join(', ') || '{kSrcNone, 0}') + '};',
     `static const FdSource kFdTrigSource[${Math.max(1, trigs.length)}] = {` +
-      (trigs.map((b) => `{${K[b.kind]}, ${b.index}}`).join(', ') || '{kSrcNone, 0}') + '};', ''];
+      (trigs.map((b) => `{${K[b.kind]}, ${b.index}}`).join(', ') || '{kSrcNone, 0}') + '};',
+    `static const int kFdCvSource[${Math.max(1, cvins.length)}] = {${cvins.map((b) => (b.kind === 'cv' ? b.index : -1)).join(', ') || '-1'}};`, ''];
   const describe = (b) => (b.kind === 'pot' ? `pot ${b.index} (${POT_NAMES[b.index]})` : b.kind === 'none' ? 'unbound' : `${b.kind} ${b.index + 1}`);
   const table = [
     ...info.params.map((p, i) => `  param   ${p.name.padEnd(16)} <- ${describe(params[i])}`),
     ...info.triggers.map((t, i) => `  trigger ${t.name.padEnd(16)} <- ${describe(trigs[i])}`),
+    ...(info.cvIns || []).map((c, i) => `  cv in   ${c.name.padEnd(16)} <- ${describe(cvins[i])}`),
   ];
   return { text: L.join('\n'), table };
 }
