@@ -1,4 +1,4 @@
-﻿// Editor transformations must not change the sound: Ungroup (all the way
+// Editor transformations must not change the sound: Ungroup (all the way
 // down), Codify, Expand and Group are applied to the Plaits drums, and every
 // variant must still render bit-identically to the original classes.
 //
@@ -63,7 +63,7 @@ for (const [key, drum] of Object.entries(DRUMS)) {
   // Per-sample arithmetic in the generated loop: codifying must not add any.
   const loopOps = (g, l) => {
     const src = compile(g, l).source;
-    const body = src.slice(src.indexOf('for (int i = 0; i < n; ++i)'), src.lastIndexOf('for (int k = 0;'));
+    const body = src.slice(src.indexOf('for (int i = 0; i < n; ++i)'), src.indexOf('for (int k = 0; k < kNumTriggers; ++k) trig_[k] = false;'));
     // Arithmetic operators and calls; fd::min/max/clamp/... are the same
     // comparisons the node versions write as ternaries, so they don't count.
     return (body.match(/ [-+*/] |(?<!fd::)\b[A-Za-z_]\w*\(/g) || []).length;
