@@ -87,12 +87,7 @@ export function build(graph, outDir, opts = {}) {
   const result = generate(graph, outDir, opts);
   const g = glue(graph, result.info);
   fs.writeFileSync(path.join(outDir, 'nt_glue.h'), g.text);
-  // nt_glue.h needs <distingnt/api.h>; it is included between patch and shell.
-  const main = writeMain(outDir, result.name, 'targets/distingnt/nt_plugin.cpp');
-  const src = fs.readFileSync(main, 'utf8').replace(
-    /(#include "[^"]*nt_plugin\.cpp")/,
-    '#include <distingnt/api.h>\n#include "nt_glue.h"\n$1');
-  fs.writeFileSync(main, src);
+  const main = writeMain(outDir, result.name, 'targets/distingnt/nt_plugin.cpp', { glue: ['<distingnt/api.h>', 'nt_glue.h'] });
   const obj = path.join(outDir, `${result.name}.o`);
   const compiled = path.join(outDir, `${result.name}.compiled.o`);
   for (const f of [obj, compiled]) if (fs.existsSync(f)) fs.rmSync(f);

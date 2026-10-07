@@ -263,6 +263,7 @@ export function addProbes(graph, sources, lib) {
 // sim.stimulus node under the same id, so rates and probes keep mapping onto
 // the CV In on screen. Device builds keep io.cv_in and read the real jack.
 export function simulateCvIns(graph, lib) {
+  if (!Object.values(graph.nodes || {}).some((n) => n.type === 'io.cv_in')) return { graph, rename: new Map() };
   const g = JSON.parse(JSON.stringify(graph));
   const def = lib.nodes.get('io.cv_in');
   const rename = new Map();
@@ -296,6 +297,7 @@ export function compileForEditor(graph, lib, opts = {}) {
   r.preview = p.graph;
   return r;
 }
+
 // licence -> node types, for every licensed definition a build uses.
 function licensesOf(defs) {
   const out = {};
@@ -309,6 +311,12 @@ function licensesOf(defs) {
 }
 
 // ---------------------------------------------------------------- compile
+
+// Patch-level IO roles (control rate) and the outputs each provides.
+const PATCH_IO_OUTS = { param: ['value'], trigger: ['trig', 'velocity'], cv: ['volts'] };
+const isPatchIo = (role) => Object.hasOwn(PATCH_IO_OUTS, role || '');
+// io.cv_in modes, in fd::CvInfo::mode order (runtime/include/fd/fd.h).
+const CV_MODES = ['bipolar5', 'unipolar5', 'unipolar10', 'voct', 'gate'];
 
 export function compile(graph, lib, opts = {}) {
   const name = sanitize(opts.name || graph.name || 'patch');
@@ -361,9 +369,7 @@ export function compile(graph, lib, opts = {}) {
         rateSpec: n.def.rate || 'auto' });
     } else if (k === 'io') {
       const t = n.type;
-      if (n.def.role === 'param') mk(n, { kind: 'io', ins: [], outs: ['value'], rateSpec: 'control' });
-      else if (n.def.role === 'trigger') mk(n, { kind: 'io', ins: [], outs: ['trig', 'velocity'], rateSpec: 'control' });
-      else if (n.def.role === 'cv') mk(n, { kind: 'io', ins: [], outs: ['volts'], rateSpec: 'control' });
+      if (isPatchIo(n.def.role)) mk(n, { kind: 'io', ins: [], outs: PATCH_IO_OUTS[n.def.role], rateSpec: 'control' });
       else if (t === 'io.audio_in') mk(n, { kind: 'io', ins: [], outs: ['out'], rateSpec: 'audio' });
       else if (t === 'io.audio_out') mk(n, { kind: 'io', ins: ['in'], outs: [], rateSpec: 'audio', sink: true });
       else throw new CompileError(`builtin ${t} is not supported by this compiler`, n.where);
@@ -446,7 +452,7 @@ export function compile(graph, lib, opts = {}) {
       if (r > it.rate && it.kind !== 'block') {
         const s = it.src[k];
         throw new CompileError(`${s.node.id}.${s.port} is audio-rate but ${it.node.id}.${it.ins[k]} ` +
-          `${it.kind === 'block' ? '(block method input)' : ''} only accepts ${RATE_NAMES[it.rate]}-rate values`);
+          `only accepts ${RATE_NAMES[it.rate]}-rate values`);
       }
     });
   }
@@ -527,7 +533,8 @@ export function compile(graph, lib, opts = {}) {
   const outChannels = new Map();
   for (const n of flat.nodes) {
     const role = n.def.role;
-    if (!n.items.some((i) => live.has(i)) && role !== 'param' && role !== 'trigger' && role !== 'cv') continue;
+    // Params, triggers and CV ins stay in the interface even when unused.
+    if (!n.items.some((i) => live.has(i)) && !isPatchIo(role)) continue;
     if (role === 'param') params.push(n);
     else if (role === 'trigger') triggers.push(n);
     else if (role === 'cv') cvIns.push(n);
@@ -695,7 +702,6 @@ export function compile(graph, lib, opts = {}) {
   if (!T) c.push('  {""},');
   for (const n of triggers) c.push(`  {${cstr(n.props.name)}},`);
   c.push('};');
-  const CV_MODES = ['bipolar5', 'unipolar5', 'unipolar10', 'voct', 'gate'];
   c.push(`const fd::CvInfo Patch::kCvIns[${Math.max(cvIns.length, 1)}] = {`);
   if (!cvIns.length) c.push('  {"", 0},');
   for (const n of cvIns) c.push(`  {${cstr(n.props.name)}, ${Math.max(0, CV_MODES.indexOf(n.props.mode))}},`);

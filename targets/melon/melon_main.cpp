@@ -32,6 +32,8 @@ constexpr int kGatePins[2] = {7, 0};
 constexpr int kPotPins[3] = {A0, A1, A2};
 constexpr float kAdcMax = 4095.0f;
 constexpr float kTrigOnVolts = 1.0f, kTrigOffVolts = 0.5f;
+constexpr float kButtonVelocity = 1.0f, kGateVelocity = 100.0f / 127.0f;
+constexpr uint32_t kLedFlashMs = 30;
 
 PWMAudio audio(kAudioPin);
 Adafruit_NeoPixel led(1, kLedPin, NEO_GRB + NEO_KHZ800);
@@ -44,7 +46,9 @@ volatile uint32_t trig_seq[Patch::kNumTriggers > 0 ? Patch::kNumTriggers : 1];
 volatile float trig_vel[Patch::kNumTriggers > 0 ? Patch::kNumTriggers : 1];
 volatile uint32_t hits = 0;
 
+// core 1 only
 float pot_smooth[3];
+bool param_latch[Patch::kNumParams > 0 ? Patch::kNumParams : 1];  // button-toggled params
 
 inline float Clamp01(float u) { return u < 0.0f ? 0.0f : (u > 1.0f ? 1.0f : u); }
 
@@ -97,6 +101,11 @@ void loop() {
 // ---- core 1: controls and LED
 
 void setup1() {
+  // A button-toggled param starts at its default (setup1 runs alongside setup).
+  for (int i = 0; i < Patch::kNumParams; ++i) {
+    const fd::ParamInfo& p = Patch::kParams[i];
+    param_latch[i] = p.def >= 0.5f * (p.min + p.max);
+  }
   analogReadResolution(12);
   for (int g : kGatePins) pinMode(g, INPUT);
   pinMode(kButtonPin, INPUT_PULLUP);
@@ -108,7 +117,6 @@ void setup1() {
 void loop1() {
   static bool gate_was[2] = {};
   static bool button_was = false;
-  static bool latch[Patch::kNumParams > 0 ? Patch::kNumParams : 1] = {};
   static bool cv_high[Patch::kNumTriggers > 0 ? Patch::kNumTriggers : 1] = {};
   static uint32_t last_led = 0, lit_until = 0, seen_hits = 0;
 
@@ -126,7 +134,7 @@ void loop1() {
     float u;
     if (s.kind == kSrcPot) u = pot_smooth[s.index];
     else if (s.kind == kSrcCv) u = cv_volts * 0.2f;  // 0..5 V spans the param
-    else if (s.kind == kSrcButton) { if (button_edge) latch[i] = !latch[i]; u = latch[i] ? 1.0f : 0.0f; }
+    else if (s.kind == kSrcButton) { if (button_edge) param_latch[i] = !param_latch[i]; u = param_latch[i] ? 1.0f : 0.0f; }
     else continue;
     param_value[i] = p.min + (p.max - p.min) * Clamp01(u);
   }
@@ -137,8 +145,8 @@ void loop1() {
   }
   for (int t = 0; t < Patch::kNumTriggers; ++t) {
     const FdSource& s = kFdTrigSrc[t];
-    if (s.kind == kSrcGate) { if (gate_now[s.index] && !gate_was[s.index]) Fire(t, 100.0f / 127.0f); }
-    else if (s.kind == kSrcButton) { if (button_edge) Fire(t, 1.0f); }
+    if (s.kind == kSrcGate) { if (gate_now[s.index] && !gate_was[s.index]) Fire(t, kGateVelocity); }
+    else if (s.kind == kSrcButton) { if (button_edge) Fire(t, kButtonVelocity); }
     else if (s.kind == kSrcCv) {
       if (!cv_high[t] && cv_volts > kTrigOnVolts) { cv_high[t] = true; Fire(t, Clamp01(cv_volts * 0.2f)); }
       else if (cv_high[t] && cv_volts < kTrigOffVolts) cv_high[t] = false;
@@ -149,7 +157,7 @@ void loop1() {
 
   // LED: a short flash on every hit.
   const uint32_t now = millis();
-  if (hits != seen_hits) { seen_hits = hits; lit_until = now + 30; }
+  if (hits != seen_hits) { seen_hits = hits; lit_until = now + kLedFlashMs; }
   if (now - last_led >= 10) {
     last_led = now;
     led.setPixelColor(0, now < lit_until ? led.Color(255, 120, 20) : led.Color(0, 0, 0));

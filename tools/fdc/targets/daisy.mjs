@@ -9,7 +9,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, generate, run, includeFlags, loadConfig } from '../project.mjs';
+import { generate, writeMain, run, loadConfig } from '../project.mjs';
+import { NONE, Pool, bindMap, bindingTable, daisyToolEnv, libDaisyDir, libDaisyMissing, makeDaisy, range, writeDaisyMakefile } from './common.mjs';
 
 export const name = 'daisy';
 
@@ -33,10 +34,10 @@ function elements(board) {
 }
 
 function resolveBinding(board, els, s, what) {
-  if (s === 'none') return { kind: 'none', index: 0 };
+  if (s === 'none') return NONE;
   const byName = (list, kind, idx = (i) => i) => {
     const i = list.findIndex((e) => e.name === s);
-    return i >= 0 ? { kind, index: idx(i), name: list[i].name } : null;
+    return i >= 0 ? { kind, index: idx(i) } : null;
   };
   const named = byName(els.pots, 'analog', (i) => els.pots[i].analogIndex) || byName(els.cvs, 'analog', (i) => els.cvs[i].analogIndex)
     || byName(els.gates, 'gate') || byName(els.buttons, 'button') || byName(els.encoders, 'encoder');
@@ -46,56 +47,40 @@ function resolveBinding(board, els, s, what) {
   const k = Number(m[2]);
   const list = { pot: els.pots, cv: els.cvs, gate: els.gates, button: els.buttons, encoder: els.encoders, click: els.encoders }[m[1]];
   check(k < list.length, `${board.name} has no ${m[1]}:${k} (for ${what})`);
-  if (m[1] === 'pot' || m[1] === 'cv') return { kind: 'analog', index: list[k].analogIndex, name: list[k].name };
-  return { kind: m[1] === 'click' ? 'click' : m[1], index: k, name: list[k].name };
+  if (m[1] === 'pot' || m[1] === 'cv') return { kind: 'analog', index: list[k].analogIndex };
+  return { kind: m[1], index: k };
 }
 
 function bindings(graph, info, board) {
-  const bind = (graph.targets && graph.targets[board.name] && graph.targets[board.name].bind) || {};
+  const bind = bindMap(graph, board.name);
   const els = elements(board);
-  const used = { analog: new Set(), gate: new Set(), button: new Set(), encoder: new Set(), click: new Set() };
-  const params = info.params.map((p) => (bind[p.name] ? resolveBinding(board, els, bind[p.name], p.name) : null));
-  const trigs = info.triggers.map((t) => (bind[t.name] ? resolveBinding(board, els, bind[t.name], t.name) : null));
-  for (const b of [...params, ...trigs]) if (b && b.kind !== 'none') used[b.kind].add(b.index);
-  const take = (kind, list, idx = (e, i) => i) => {
-    for (let i = 0; i < list.length; ++i) {
-      const index = idx(list[i], i);
-      if (!used[kind].has(index)) { used[kind].add(index); return { kind, index, name: list[i].name }; }
-    }
-    return null;
-  };
-  const analogOf = (e) => e.analogIndex;
+  const explicit = (name) => (bind[name] ? resolveBinding(board, els, bind[name], name) : null);
+  const pool = new Pool(['analog', 'gate', 'button', 'encoder', 'click']);
+  const params = info.params.map((p) => explicit(p.name));
+  const trigs = info.triggers.map((t) => explicit(t.name));
+  for (const b of [...params, ...trigs]) pool.mark(b);
+  const POTS = els.pots.map((e) => e.analogIndex), CVS = els.cvs.map((e) => e.analogIndex);
+  const SWITCHES = els.switches.map((e) => e.buttonIndex), PUSHES = els.pushes.map((e) => e.buttonIndex);
+  const GATES = range(els.gates.length), ENCODERS = range(els.encoders.length);
   // Toggles: latching switches first (they follow the switch), then momentary
   // buttons (each press flips). Button triggers: momentary buttons first.
-  const btnOf = (e) => e.buttonIndex;
   info.params.forEach((p, i) => {
-    if (!params[i] && p.widget === 'toggle') params[i] = take('button', els.switches, btnOf) || take('button', els.pushes, btnOf);
+    if (!params[i] && p.widget === 'toggle') params[i] = pool.take('button', SWITCHES) || pool.take('button', PUSHES);
   });
-  info.params.forEach((p, i) => {
-    if (!params[i]) params[i] = take('analog', els.pots, analogOf) || take('encoder', els.encoders) || { kind: 'none', index: 0 };
-  });
+  info.params.forEach((p, i) => { if (!params[i]) params[i] = pool.take('analog', POTS) || pool.take('encoder', ENCODERS) || NONE; });
   info.triggers.forEach((t, i) => {
-    if (!trigs[i] && t.widget === 'button') trigs[i] = take('button', els.pushes, btnOf) || take('button', els.switches, btnOf);
+    if (!trigs[i] && t.widget === 'button') trigs[i] = pool.take('button', PUSHES) || pool.take('button', SWITCHES);
   });
   // CV inputs take CV jacks (volts) before triggers fall back to them.
-  const cvins = (info.cvIns || []).map((c) => (bind[c.name] ? resolveBinding(board, els, bind[c.name], c.name) : null));
-  for (const b of cvins) if (b && b.kind === 'analog') used.analog.add(b.index);
-  cvins.forEach((c, i) => { if (!cvins[i]) cvins[i] = take('analog', els.cvs, analogOf) || { kind: 'none', index: 0 }; });
-  info.triggers.forEach((t, i) => {
-    if (!trigs[i]) trigs[i] = take('gate', els.gates) || take('analog', els.cvs, analogOf) || { kind: 'none', index: 0 };
-  });
+  const cvins = (info.cvIns || []).map((c) => explicit(c.name));
+  for (const b of cvins) if (b && b.kind === 'analog') pool.mark(b);
+  cvins.forEach((b, i) => { if (!b) cvins[i] = pool.take('analog', CVS) || NONE; });
+  info.triggers.forEach((t, i) => { if (!trigs[i]) trigs[i] = pool.take('gate', GATES) || pool.take('analog', CVS) || NONE; });
   for (const [i, b] of cvins.entries()) if (b.kind !== 'analog' && b.kind !== 'none') throw new Error(`${board.name}: CV In "${info.cvIns[i].name}" needs an analog input (cv:N or pot:N)`);
-  const describe = (b) => (b.kind === 'none' ? 'unbound' : `${b.name}`);
-  return {
-    params, trigs, cvins,
-    table: [
-      ...info.params.map((p, i) => `  param   ${p.name.padEnd(16)} <- ${describe(params[i])}`),
-      ...info.triggers.map((t, i) => `  trigger ${t.name.padEnd(16)} <- ${describe(trigs[i])}`),
-      ...(info.cvIns || []).map((c, i) => `  cv in   ${c.name.padEnd(16)} <- ${describe(cvins[i])}`),
-    ],
-  };
+  const ELEMENTS = { analog: board.analog, gate: board.gates, button: board.buttons, encoder: board.encoders, click: board.encoders };
+  const describe = (b) => (b.kind === 'none' ? 'unbound' : ELEMENTS[b.kind][b.index].name);
+  return { params, trigs, cvins, table: bindingTable(info, { params, trigs, cvins }, describe) };
 }
-
 function boardHeader(graph, board, b) {
   const som = SOM[board.som];
   check(som, `${board.name}: unknown som "${board.som}" (have: ${Object.keys(SOM).join(', ')})`);
@@ -147,25 +132,12 @@ function boardHeader(graph, board, b) {
   return L.join('\n');
 }
 
-function toolEnv() {
-  const local = process.env.LOCALAPPDATA || '';
-  const extra = [
-    path.join(local, 'Programs', 'gcc-arm-none-eabi', 'gcc-arm-none-eabi-10.3-2021.10', 'bin'),
-    path.join(local, 'Programs', 'make', 'bin'),
-    path.join(local, 'Programs', 'dfu-util'),
-    'C:\\Program Files\\Git\\usr\\bin',
-  ];
-  return { ...process.env, PATH: [...extra, process.env.PATH].join(path.delimiter) };
-}
-
 export function build(graph, outDir, opts = {}) {
   const board = opts.board;
   if (!board) return { ok: false, log: 'daisy target: no board (use --target <board name>, see boards/)' };
   const cfg = loadConfig();
-  const libDaisy = path.resolve(cfg.libDaisyDir);
-  if (!fs.existsSync(path.join(libDaisy, 'build', 'libdaisy.a'))) {
-    return { ok: false, log: `libDaisy not built at ${libDaisy} (set libDaisyDir in fd.config.json, run make there)` };
-  }
+  const libDaisy = libDaisyDir(cfg);
+  if (!libDaisy) return { ok: false, log: libDaisyMissing(cfg) };
   const result = generate(graph, outDir, opts);
   let b, header;
   try {
@@ -175,39 +147,20 @@ export function build(graph, outDir, opts = {}) {
     return { ok: false, log: e.message, result };
   }
   fs.writeFileSync(path.join(outDir, 'daisy_board.h'), header);
-  const shell = path.join(ROOT, 'targets', 'daisy', 'daisy_main.cpp').split(path.sep).join('/');
-  fs.writeFileSync(path.join(outDir, 'main.cpp'), [
-    `// Generated by FirmwareDesigner: ${result.name} for ${board.title || board.name}`,
-    `#define FD_PATCH_NS fdgen::${result.name}`,
-    `#include "${result.name}.cpp"`,
-    '#include "daisy_board.h"',
-    `#include "${shell}"`, ''].join('\n'));
-  const rel = (p) => path.relative(outDir, p).split(path.sep).join('/');
-  const incs = includeFlags([outDir]).map((x) => x.split(path.sep).join('/'))
-    .map((x) => (/third_party/.test(x) ? x.replace(/^-I/, '-isystem ') : x));
-  fs.writeFileSync(path.join(outDir, 'Makefile'), [
-    `# Generated by FirmwareDesigner for ${board.title || board.name}. Build: make. Flash: fdc flash --target ${board.name}.`,
-    `TARGET = ${result.name}`,
-    'CPP_SOURCES = main.cpp',
-    `C_INCLUDES += ${incs.join(' ')}`,
-    `APP_TYPE ?= ${board.app || 'BOOT_NONE'}`,
-    'OPT = -O2',
-    `LIBDAISY_DIR = ${rel(libDaisy)}`,
-    'SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core',
-    'include $(SYSTEM_FILES_DIR)/Makefile', ''].join('\n'));
-  const bin = path.join(outDir, 'build', `${result.name}.bin`);
-  if (fs.existsSync(bin)) fs.rmSync(bin);
-  const r = run('make', ['-j8'], { cwd: outDir, env: toolEnv() });
-  const usage = (r.stdout || '').split(/\r?\n/).filter((l) => /^\s*(FLASH|DTCMRAM|SRAM|SDRAM|QSPIFLASH|RAM_D2|ITCMRAM):/.test(l));
-  const ok = r.ok && fs.existsSync(bin);
-  const log = (ok ? '' : r.log) + `\nboard: ${board.title || board.name} (${board.som}, ${board.app || 'BOOT_NONE'})\nbindings:\n${b.table.join('\n')}\n` +
-    (usage.length ? `memory:\n${usage.join('\n')}\n` : '') + (ok ? `firmware: ${bin} (${fs.statSync(bin).size} bytes)\n` : 'build FAILED\n');
-  return { ok, log, result, bin, outDir };
+  const title = board.title || board.name;
+  writeMain(outDir, result.name, 'targets/daisy/daisy_main.cpp', { title: `${result.name} for ${title}`, glue: ['daisy_board.h'] });
+  writeDaisyMakefile(outDir, {
+    comment: `Generated by FirmwareDesigner for ${title}. Build: make. Flash: fdc flash --target ${board.name}.`,
+    name: result.name, sources: ['main.cpp'], app: board.app || 'BOOT_NONE', libDaisy,
+  });
+  const m = makeDaisy(outDir, result.name);
+  const log = (m.ok ? '' : m.r.log) + `\nboard: ${title} (${board.som}, ${board.app || 'BOOT_NONE'})\nbindings:\n${b.table.join('\n')}\n` +
+    (m.memory.length ? `memory:\n${m.memory.join('\n')}\n` : '') + (m.ok ? `firmware: ${m.bin} (${fs.statSync(m.bin).size} bytes)\n` : 'build FAILED\n');
+  return { ok: m.ok, log, result, bin: m.bin, outDir };
 }
-
 // libDaisy's own program-dfu (dfu-util to the APP_TYPE's flash address).
 // The board must be in DFU mode first: hold BOOT, tap RESET (BOOT_NONE), or
 // tap RESET with the Daisy bootloader for BOOT_SRAM apps.
 export function flash(built) {
-  return run('make', ['program-dfu'], { cwd: built.outDir, env: toolEnv() });
+  return run('make', ['program-dfu'], { cwd: built.outDir, env: daisyToolEnv() });
 }

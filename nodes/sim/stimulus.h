@@ -50,7 +50,7 @@ enum StimKind {
 
 template <int kind>
 struct Stimulus {
-  float sr, phase, held, smooth, env;
+  float sr, phase, held, smooth;
   int step;
   bool started;
   uint32_t rng, seeded;
@@ -58,7 +58,7 @@ struct Stimulus {
   void init(const Context& c) {
     sr = c.sampleRate;
     phase = 0.0f;
-    held = smooth = env = 0.0f;
+    held = smooth = 0.0f;
     step = 0;
     started = false;
     rng = 0x6a09e667u;
@@ -98,8 +98,8 @@ struct Stimulus {
       case kStim_gates:
         out = phase < shape ? level : 0.0f;
         break;
-      case kStim_clock:  // 5 ms triggers
-        out = phase * sr < 0.005f * sr * rate ? level : 0.0f;
+      case kStim_clock:  // 5 ms triggers: 5 ms is 0.005 * rate of a period
+        out = phase < 0.005f * rate ? level : 0.0f;
         break;
       case kStim_voct_arp: case kStim_voct_pent: case kStim_voct_octaves: case kStim_voct_random:
         if (wrap) held = NoteOf(step) * (1.0f / 12.0f);
@@ -113,8 +113,9 @@ struct Stimulus {
         break;
       }
       case kStim_envelope: {
-        const float a = shape < 0.01f ? 0.01f : shape;  // attack share of the period
-        env = phase < a * 0.25f ? phase / (a * 0.25f) : expf(-6.0f * (phase - a * 0.25f));
+        // shape 0..1 -> attack over 0..25 % of the period, then an exponential decay
+        const float attack = (shape < 0.01f ? 0.01f : shape) * 0.25f;
+        const float env = phase < attack ? phase / attack : expf(-6.0f * (phase - attack));
         out = offset + level * env;
         break;
       }
