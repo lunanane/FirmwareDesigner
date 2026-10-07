@@ -520,6 +520,75 @@
           "type": "float"
         }
       ]
+    },
+    {
+      "type": "graph.send",
+      "label": "Send",
+      "category": "Public",
+      "builtin": true,
+      "doc": "A public variable: every Receive with the same name outputs this value, without a wire. Resolved at compile time (no run-time cost). Names are patch-global; inside a subgraph they are local to each instance unless public.",
+      "props": {
+        "name": {
+          "type": "string",
+          "default": "var"
+        },
+        "type": {
+          "type": "enum",
+          "options": [
+            "float",
+            "trig",
+            "bool",
+            "int"
+          ],
+          "default": "float"
+        },
+        "public": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "inputs": [
+        {
+          "name": "value",
+          "type": "float",
+          "default": 0
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "type": "graph.receive",
+      "label": "Receive",
+      "category": "Public",
+      "builtin": true,
+      "doc": "Outputs the value of the Send with the same name (a public variable).",
+      "props": {
+        "name": {
+          "type": "string",
+          "default": "var"
+        },
+        "type": {
+          "type": "enum",
+          "options": [
+            "float",
+            "trig",
+            "bool",
+            "int"
+          ],
+          "default": "float"
+        },
+        "public": {
+          "type": "bool",
+          "default": false
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "value",
+          "type": "float"
+        }
+      ]
     }
   ]
 }

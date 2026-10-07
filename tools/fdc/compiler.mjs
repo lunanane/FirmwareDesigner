@@ -71,7 +71,7 @@ function subst(template, lookup, where) {
 
 function portsOf(node) {
   const d = node.def;
-  if (d.kind === 'inlet' || d.kind === 'outlet') {
+  if (d.kind === 'inlet' || d.kind === 'outlet' || d.kind === 'send') {
     const t = node.props.type || 'float';
     return {
       inputs: [{ name: 'value', type: t, default: node.props.default ?? 0 }],
@@ -119,10 +119,18 @@ function codeSubgraph(fid, code, where, defs) {
   return g;
 }
 
+// Public variables: a Send is a pass-through node (like an inlet); every edge
+// out of a Receive is re-pointed at its Send once the whole graph is
+// flattened, so the order of definition does not matter. Scope: the top
+// level is global; inside a subgraph instance names are local unless public.
+const scopeOf = (prefix, isPublic) => (isPublic || !prefix ? '' : prefix);
+
 export function flatten(graph, lib) {
   const out = { nodes: [], edges: [], byId: new Map(), subgraphDefs: new Set() };
   const extra = new Map();  // synthetic node types (Code lines)
   const lookup = (type) => extra.get(type) || lib.nodes.get(type);
+  const sends = new Map();     // scope + "\0" + name -> send node id
+  const receives = new Map();  // receive node id -> {key, name, where}
 
   function rec(g, prefix, stack, where) {
     const subs = new Map();
@@ -166,8 +174,17 @@ export function flatten(graph, lib) {
         for (const [k, p] of Object.entries(def.props || {})) {
           props[k] = n.props && n.props[k] !== undefined ? n.props[k] : p.default;
         }
+        if (def.kind === 'receive') {
+          receives.set(fid, { key: `${scopeOf(prefix, props.public)}\0${props.name}`, name: props.name, where });
+          continue;
+        }
+        if (def.kind === 'send') {
+          const key = `${scopeOf(prefix, props.public)}\0${props.name}`;
+          if (sends.has(key)) throw new CompileError(`two Sends named "${props.name}" (nodes ${sends.get(key)} and ${fid})`, where);
+          sends.set(key, fid);
+        }
         const node = { id: fid, type: n.type, def, props, values: { ...(n.values || {}) }, where };
-        if (def.kind === 'inlet' && node.values.value === undefined) node.values.value = props.default ?? 0;
+        if ((def.kind === 'inlet' || def.kind === 'send') && node.values.value === undefined) node.values.value = props.default ?? 0;
         out.nodes.push(node);
         out.byId.set(fid, node);
       }
@@ -192,6 +209,14 @@ export function flatten(graph, lib) {
   }
 
   rec(graph, '', [], graph.name || 'graph');
+  out.receiveOf = new Map();   // receive id -> its send's id (for rates on screen)
+  for (const [id, r] of receives) if (sends.has(r.key)) out.receiveOf.set(id, sends.get(r.key));
+  for (const e of out.edges) {
+    const r = receives.get(e.from[0]);
+    if (!r) continue;
+    if (!sends.has(r.key)) throw new CompileError(`Receive "${r.name}" (node ${e.from[0]}) has no Send of that name`, r.where);
+    e.from = [sends.get(r.key), 'out'];
+  }
   return out;
 }
 
@@ -364,7 +389,7 @@ export function compile(graph, lib, opts = {}) {
         mk(n, { kind: m.rate === 'block' ? 'block' : 'method', method: m, ins: m.in || [], outs: m.out || [],
           rateSpec: m.rate || 'auto' });
       }
-    } else if (k === 'pure' || k === 'inlet' || k === 'outlet') {
+    } else if (k === 'pure' || k === 'inlet' || k === 'outlet' || k === 'send') {
       mk(n, { kind: 'pure', ins: n.ports.inputs.map((p) => p.name), outs: n.ports.outputs.map((p) => p.name),
         rateSpec: n.def.rate || 'auto' });
     } else if (k === 'io') {
@@ -760,6 +785,12 @@ export function compile(graph, lib, opts = {}) {
     bump(nodeRates, it.node.top, r);
     const parts = it.node.id.split('__');
     for (let k = 1; k <= parts.length; ++k) bump(flatRates, parts.slice(0, k).join('__'), r);
+  }
+  // A Receive runs at its Send's rate.
+  for (const [rid, sid] of flat.receiveOf) {
+    if (!flatRates[sid]) continue;
+    flatRates[rid] = flatRates[sid];
+    if (!rid.includes('__')) bump(nodeRates, rid, flatRates[sid]);
   }
 
   return {

@@ -157,6 +157,44 @@ const loopOf = (src) => src.slice(src.indexOf('for (int i = 0; i < n; ++i)'));
   check('graphs without GPL nodes report no licence', JSON.stringify(clean) === '{}', JSON.stringify(clean));
 }
 
+// Public variables: a Receive is wired to its Send at compile time (any
+// order, no run-time cost); names are local per subgraph instance unless
+// public.
+{
+  const g = graph({
+    r: { type: 'graph.receive', props: { name: 'level' } }, o: { type: 'io.audio_out' },
+    p: { type: 'io.param', props: { name: 'Level' } }, s: { type: 'graph.send', props: { name: 'level' } },
+  }, [['r.value', 'o.in'], ['p.value', 's.value']]);
+  const { r, err } = tryCompile(g);
+  check('receive reads its send (defined later)', r && /out\[0\]\[i\] = v_s_out;/.test(r.source) && /v_s_out = v_p_value/.test(r.source), err || (r && r.source));
+  check('a receive runs at its send\'s rate', r && r.info.nodeRates.r === 'control', r && JSON.stringify(r.info.nodeRates));
+  const e1 = tryCompile(graph({ r: { type: 'graph.receive', props: { name: 'nope' } }, o: { type: 'io.audio_out' } },
+    [['r.value', 'o.in']])).err;
+  check('receive without a send is reported', e1 && /Receive "nope" \(node r\) has no Send/.test(e1), e1);
+  const e2 = tryCompile(graph({ a: { type: 'graph.send', props: { name: 'x' } }, b: { type: 'graph.send', props: { name: 'x' } } }, [])).err;
+  check('two sends of one name are reported', e2 && /two Sends named "x"/.test(e2), e2);
+
+  // Two instances of a subgraph with an inner send/receive "v": no clash.
+  // A public receive inside reads the top-level send "shared".
+  const lib2 = { ...lib, nodes: new Map(lib.nodes) };
+  const sub = graph({
+    i: { type: 'graph.inlet', props: { name: 'x' } }, s: { type: 'graph.send', props: { name: 'v' } },
+    r: { type: 'graph.receive', props: { name: 'v' } }, pub: { type: 'graph.receive', props: { name: 'shared', public: true } },
+    m: { type: 'math.mul' }, o: { type: 'graph.outlet', props: { name: 'y' } },
+  }, [['i.out', 's.value'], ['r.value', 'm.a'], ['pub.value', 'm.b'], ['m.out', 'o.value']]);
+  lib2.nodes.set('test.vsub', { type: 'test.vsub', kind: 'subgraph', subgraph: 'test', graph: sub,
+    inputs: [{ name: 'x', type: 'float' }], outputs: [{ name: 'y', type: 'float' }], props: {}, origin: 'test' });
+  let src, err3;
+  try {
+    src = compile(graph({
+      n: { type: 'noise.white' }, k: { type: 'io.param', props: { name: 'K' } }, sh: { type: 'graph.send', props: { name: 'shared' } },
+      a: { type: 'test.vsub' }, b: { type: 'test.vsub' }, add: { type: 'math.add' }, o: { type: 'io.audio_out' },
+    }, [['n.out', 'a.x'], ['k.value', 'b.x'], ['k.value', 'sh.value'], ['a.y', 'add.a'], ['b.y', 'add.b'], ['add.out', 'o.in']]), lib2).source;
+  } catch (e) { err3 = e.message; }
+  check('subgraph sends are local per instance, public ones global',
+    src && /v_a__m_out = \(v_a__s_out \* v_sh_out\)/.test(src) && /v_b__m_out = \(v_b__s_out \* v_sh_out\)/.test(src), err3 || src);
+}
+
 // Editor preview: auditioning a library graph keeps its node ids; probes
 // become extra channels after the patch outputs, unknown sources are skipped.
 {

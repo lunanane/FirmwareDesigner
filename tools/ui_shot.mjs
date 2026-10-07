@@ -2,7 +2,7 @@
 // Dev tool: drive the editor in headless Edge/Chrome over the DevTools
 // protocol, optionally run a script in the page, and save a screenshot.
 //
-//   node --experimental-websocket tools/ui_shot.mjs <url> <out.png|.jpg> [--eval "js"] [--wait ms] [--size 1700x1000] [--clip x,y,w,h]
+//   node --experimental-websocket tools/ui_shot.mjs <url> <out.png|.jpg> [--eval "js" | --eval-file f.js] [--wait ms] [--size 1700x1000] [--clip x,y,w,h]
 //
 // The page script can use window.fd (see the end of editor/editor.js) and
 // may return a value (or a promise), which is printed.
@@ -14,7 +14,7 @@ import path from 'node:path';
 
 const [url, out] = process.argv.slice(2);
 const opt = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-const script = opt('--eval', '');
+const script = opt('--eval-file', '') ? fs.readFileSync(opt('--eval-file', ''), 'utf8') : opt('--eval', '');
 const wait = Number(opt('--wait', '2500'));
 const [W, H] = opt('--size', '1700x1000').split('x').map(Number);
 const clip = opt('--clip', '');            // x,y,w,h in CSS pixels

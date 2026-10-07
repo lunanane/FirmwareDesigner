@@ -103,6 +103,7 @@ function titleOf(n) {
   if (d.role === 'param' || d.role === 'trigger') return `${d.label}: ${p.name ?? d.props.name.default}`;
   if (n.type === 'io.audio_out' || n.type === 'io.audio_in') return `${d.label} ${(p.channel ?? 0) + 1}`;
   if (d.kind === 'inlet' || d.kind === 'outlet') return `${d.label}: ${p.name ?? ''}`;
+  if (d.kind === 'send' || d.kind === 'receive') return `${d.kind === 'send' ? '▸' : '◂'} ${p.name ?? d.props.name.default}${p.public ? ' ⁎' : ''}`;
   if (n.type === 'math.const') return String(n.values?.value ?? 1);
   return d.label;
 }
@@ -152,11 +153,15 @@ function snapshot() {
 function changed({ recompile = true } = {}) {
   render();
   inspect();
+  renderPalette();
   if (recompile) scheduleCompile();
 }
 
 const fmtVal = (v) => (typeof v === 'number' ? String(+v.toPrecision(4)) : String(v));
 const isConnected = (id, port) => S.graph.edges.some(([, b]) => b === `${id}.${port}`);
+// Public variables: the Send nodes of this graph, by name.
+const sendsOf = () => Object.entries(S.graph.nodes).filter(([, n]) => n.type === 'graph.send');
+const sendNamed = (name) => sendsOf().find(([, n]) => propOf(n, 'name') === name);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ------------------------------------------------------------------ layout
@@ -359,7 +364,8 @@ function renderNodes() {
     const wk = widgetOf(n);
     const cls = ['node', S.sel.has(id) ? 'sel' : '', r ? 'r-' + r : '', d && d.kind === 'subgraph' ? 'subgraph' : '',
       wk ? 'widget' : '', isCode(n) ? 'code' : '', S.hover === id ? 'hover' : '',
-      S.info && !r && d && d.kind !== 'io' && !d.role ? 'dead' : '', errNode && errNode[1] === id ? 'err' : ''].join(' ');
+      S.info && !r && d && d.kind !== 'io' && !d.role ? 'dead' : '', errNode && errNode[1] === id ? 'err' : '',
+      d && (d.kind === 'send' || d.kind === 'receive') ? 'pubvar' : '', d && d.kind === 'receive' && !sendNamed(propOf(n, 'name')) ? 'orphan' : ''].join(' ');
     const grp = el('g', { class: cls, 'data-node': id, transform: `translate(${n.pos[0]},${n.pos[1]})` }, N);
     el('rect', { class: 'body', width: w, height: h, rx: 3 }, grp);
     el('rect', { class: 'rateBar', x: 0, y: 0, width: 3, height: h, rx: 1.5 }, grp);
@@ -384,7 +390,8 @@ function renderNodes() {
       (dir === 'in' ? ins(n) : outs(n)).forEach((p, i) => {
         const x = PIN_PAD + i * PIN_STEP, y = dir === 'in' ? -PIN_H / 2 : h - PIN_H / 2;
         const connected = dir === 'in' ? isConnected(id, p.name) : S.graph.edges.some(([a]) => a === `${id}.${p.name}`);
-        el('rect', { class: `pin t-${p.type || 'float'} ${connected ? 'on' : ''}`, x, y, width: PIN_W, height: PIN_H, rx: 1 }, grp);
+        const armed = S.armed && S.armed.id === id && S.armed.port === p.name && S.armed.dir === dir;
+        el('rect', { class: `pin t-${p.type || 'float'} ${connected ? 'on' : ''} ${armed ? 'armed' : ''}`, x, y, width: PIN_W, height: PIN_H, rx: 1 }, grp);
         el('rect', { class: 'pinHit', x: x - 4, y: y - 6, width: PIN_W + 8, height: PIN_H + 12,
           'data-pin': `${id}.${p.name}`, 'data-dir': dir }, grp);
       });
@@ -483,6 +490,7 @@ function toWorld(ev) {
 svg.addEventListener('pointerdown', (ev) => {
   svg.focus();
   $('quickAdd').hidden = true;
+  $('ctxMenu').hidden = true;
   const t = ev.target;
   if (t.dataset.listen) return toggleListen(t.dataset.listen);
   if (t.dataset.unprobe) return toggleProbe(t.dataset.unprobe);
@@ -515,8 +523,8 @@ svg.addEventListener('pointerdown', (ev) => {
         const [a] = S.graph.edges.splice(k, 1)[0];
         drag = { kind: 'wire', from: splitEnd(a), dir: 'out' };
         changed();
-      } else drag = { kind: 'wire', from: [id, port], dir: 'in' };
-    } else drag = { kind: 'wire', from: [id, port], dir: 'out' };
+      } else drag = { kind: 'wire', from: [id, port], dir: 'in', sx: ev.clientX, sy: ev.clientY };
+    } else drag = { kind: 'wire', from: [id, port], dir: 'out', sx: ev.clientX, sy: ev.clientY };
     svg.setPointerCapture(ev.pointerId);
     return;
   }
@@ -552,7 +560,7 @@ svg.addEventListener('pointerdown', (ev) => {
     drag = { kind: 'box', start: toWorld(ev), add: ev.shiftKey, before: new Set(S.sel), moved: false };
   } else {
     // Right / middle / alt-drag: pan.
-    drag = { kind: 'pan', start: [ev.clientX, ev.clientY], orig: [S.view.x, S.view.y], moved: false };
+    drag = { kind: 'pan', start: [ev.clientX, ev.clientY], orig: [S.view.x, S.view.y], moved: false, button: ev.button };
   }
   svg.setPointerCapture(ev.pointerId);
 });
@@ -644,7 +652,9 @@ svg.addEventListener('pointerup', (ev) => {
   if (!drag) return;
   const d = drag;
   drag = null;
-  if ((d.kind === 'pan' || d.kind === 'box') && !d.moved) {
+  if (d.kind === 'pan' && !d.moved && d.button === 2) {
+    openPubMenu(ev);
+  } else if ((d.kind === 'pan' || d.kind === 'box') && !d.moved) {
     if (!d.add) S.sel.clear();
     S.selEdge = -1;
     S.selFrame = null;
@@ -681,7 +691,12 @@ svg.addEventListener('pointerup', (ev) => {
       const free = list.find((p) => want === 'out' || !isConnected(S.hover, p.name)) || list[0];
       if (free) pin = { dataset: { pin: `${S.hover}.${free.name}`, dir: want } };
     }
-    if (pin && pin.dataset.dir !== d.dir) {
+    // A click on a pin (no drag) arms it for the right-click menu.
+    const clicked = d.sx !== undefined && Math.abs(ev.clientX - d.sx) + Math.abs(ev.clientY - d.sy) < 4;
+    S.armed = clicked ? { id: d.from[0], port: d.from[1], dir: d.dir } : null;
+    if (clicked) {
+      setStatus(`${d.from.join('.')} armed · right-click empty canvas: ${d.dir === 'out' ? 'send it as a public variable' : 'feed it from a public variable'}`, '');
+    } else if (pin && pin.dataset.dir !== d.dir) {
       const here = `${d.from[0]}.${d.from[1]}`;
       const [a, b] = d.dir === 'out' ? [here, pin.dataset.pin] : [pin.dataset.pin, here];
       if (splitEnd(a)[0] !== splitEnd(b)[0]) {
@@ -1121,6 +1136,84 @@ function undoRedo(from, to) {
   changed();
 }
 
+// ------------------------------------------------------------------ public variables
+
+// A Send / Receive node; wire: [from, to] endpoints to connect it with.
+function addPubNode(type, name, varType, pos, wire) {
+  snapshot();
+  const id = uniqueId(type === 'graph.send' ? 'send' : 'recv');
+  S.graph.nodes[id] = { type, pos: pos.map(snap), props: { name, ...(varType && varType !== 'float' ? { type: varType } : {}) } };
+  if (wire) {
+    const [a, b] = wire.map((e) => e.replace('$', id));
+    S.graph.edges = S.graph.edges.filter(([, bb]) => bb !== b);
+    S.graph.edges.push([a, b]);
+  }
+  S.sel = new Set([id]);
+  S.armed = null;
+  changed();
+  return id;
+}
+
+const pinType = (id, port, dir) => portOf(S.graph.nodes[id], port, dir)?.type || 'float';
+
+// Right-click on empty canvas. With an armed output pin: send it as a new
+// public variable; with an armed input pin: feed it from one; otherwise add
+// a Receive of any variable, or a new Send.
+function openPubMenu(ev) {
+  const box = $('ctxMenu'), r = svg.getBoundingClientRect(), at = toWorld(ev);
+  const a = S.armed && S.graph.nodes[S.armed.id] ? S.armed : null;
+  box.textContent = '';
+  const item = (label, hint, fn) => {
+    const it = document.createElement('div');
+    it.className = 'pitem';
+    it.innerHTML = `${esc(label)} <small>${esc(hint || '')}</small>`;
+    it.addEventListener('pointerdown', (e) => { e.preventDefault(); box.hidden = true; fn(); });
+    box.appendChild(it);
+  };
+  const title = (t) => { const h = document.createElement('div'); h.className = 'cat'; h.textContent = t; box.appendChild(h); };
+  const nameInput = (initial, onEnter) => {
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = initial;
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && inp.value.trim()) { box.hidden = true; onEnter(inp.value.trim()); }
+      else if (e.key === 'Escape') box.hidden = true;
+    });
+    box.appendChild(inp);
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  };
+  const sends = sendsOf().map(([, n]) => ({ name: propOf(n, 'name'), type: propOf(n, 'type') }));
+  if (a && a.dir === 'out') {
+    const t = pinType(a.id, a.port, 'out');
+    title(`send ${a.id}.${a.port} as public variable`);
+    nameInput(sendNamed(a.port) ? `${a.id} ${a.port}` : a.port, (name) => {
+      if (sendNamed(name)) return setStatus(`a Send named "${name}" already exists`, 'err');
+      const [px, py] = pinPos(S.graph.nodes[a.id], a.port, 'out');
+      addPubNode('graph.send', name, t, [px - PIN_PAD, py + 24], [`${a.id}.${a.port}`, '$.value']);
+    });
+    const hint = document.createElement('small');
+    hint.textContent = 'Enter: create the Send';
+    box.appendChild(hint);
+  } else if (a && a.dir === 'in') {
+    title(`feed ${a.id}.${a.port} from`);
+    if (!sends.length) item('(no public variables yet)', '', () => {});
+    const [px, py] = pinPos(S.graph.nodes[a.id], a.port, 'in');
+    for (const v of sends) item(`◂ ${v.name}`, v.type, () => addPubNode('graph.receive', v.name, v.type, [px - PIN_PAD, py - 50], ['$.value', `${a.id}.${a.port}`]));
+  } else {
+    if (sends.length) title('receive');
+    for (const v of sends) item(`◂ ${v.name}`, v.type, () => addPubNode('graph.receive', v.name, v.type, at));
+    title('new public variable');
+    nameInput(uniqueName('var', 'graph.send'), (name) => {
+      if (sendNamed(name)) return setStatus(`a Send named "${name}" already exists`, 'err');
+      addPubNode('graph.send', name, 'float', at);
+    });
+    item('Add node…', '', () => openQuickAdd(ev));
+  }
+  box.style.left = `${Math.min(ev.clientX - r.left, r.width - 240)}px`;
+  box.style.top = `${Math.min(ev.clientY - r.top, r.height - 260)}px`;
+  box.hidden = false;
+}
+
 // ------------------------------------------------------------------ palette & quick add
 
 function addNode(type, pos) {
@@ -1129,7 +1222,12 @@ function addNode(type, pos) {
   snapshot();
   const id = uniqueId(type.split('.').pop());
   const n = { type, pos: pos.map(snap) };
-  if (d.kind === 'io' || d.kind === 'inlet' || d.kind === 'outlet' || d.role) {
+  if (d.kind === 'receive') {
+    // A Receive of the newest public variable (rename it in the inspector).
+    const last = sendsOf().pop();
+    n.props = { name: last ? propOf(last[1], 'name') : d.props.name.default };
+    if (last && propOf(last[1], 'type') !== 'float') n.props.type = propOf(last[1], 'type');
+  } else if (d.kind === 'io' || d.kind === 'inlet' || d.kind === 'outlet' || d.kind === 'send' || d.role) {
     n.props = {};
     if (d.props.name) n.props.name = uniqueName(d.props.name.default, d.role || type);
     if (d.props.channel) n.props.channel = nextChannel(type);
@@ -1169,6 +1267,25 @@ function renderPalette() {
   list.textContent = '';
   const cats = {};
   for (const d of S.lib.values()) if (matches(d, q)) (cats[d.category] = cats[d.category] || []).push(d);
+  // This graph's public variables: click selects the Send, drag gives a Receive.
+  const vars = (S.graph ? sendsOf() : []).filter(([, n]) => !q || String(propOf(n, 'name')).toLowerCase().includes(q.toLowerCase()));
+  if (vars.length) {
+    const h = document.createElement('div');
+    h.className = 'cat';
+    h.textContent = 'Public variables';
+    list.appendChild(h);
+    for (const [id, n] of vars) {
+      const name = propOf(n, 'name'), type = propOf(n, 'type') || 'float';
+      const it = document.createElement('div');
+      it.className = 'pitem pubitem';
+      it.draggable = true;
+      it.title = `Send "${name}" (${id}). Drag onto the canvas: a Receive. Click: select the Send.`;
+      it.innerHTML = `<span class="pubdot t-${type}"></span>${esc(name)} <small>${esc(type)}${propOf(n, 'public') ? ' · public' : ''}</small>`;
+      it.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/fd-receive', JSON.stringify({ name, type })));
+      it.addEventListener('click', () => { S.sel = new Set([id]); render(); inspect(); });
+      list.appendChild(it);
+    }
+  }
   const order = (c) => (c === 'Controls' ? '0' : c === 'IO' ? '1' : '2' + c);
   for (const cat of Object.keys(cats).sort((a, b) => order(a).localeCompare(order(b)))) {
     const h = document.createElement('div');
@@ -1195,7 +1312,9 @@ svg.addEventListener('dragover', (ev) => ev.preventDefault());
 svg.addEventListener('drop', (ev) => {
   ev.preventDefault();
   const type = ev.dataTransfer.getData('text/fd-node');
+  const recv = ev.dataTransfer.getData('text/fd-receive');
   if (type) addNode(type, toWorld(ev));
+  else if (recv) { const v = JSON.parse(recv); addPubNode('graph.receive', v.name, v.type, toWorld(ev)); }
 });
 
 let quickPos = [0, 0], quickHi = 0;
@@ -1227,6 +1346,7 @@ function renderQuick() {
     it.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
       $('quickAdd').hidden = true;
+  $('ctxMenu').hidden = true;
       addNode(d.type, quickPos);
     });
     list.appendChild(it);

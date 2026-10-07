@@ -390,7 +390,8 @@ export function portsOfNode(n, def) {
   }
   const t = (n.props && n.props.type) || 'float';
   if (def.kind === 'inlet') return { inputs: [], outputs: [{ name: 'out', type: t }] };
-  if (def.kind === 'outlet') return { inputs: [{ name: 'value', type: t }], outputs: [] };
+  if (def.kind === 'outlet' || def.kind === 'send') return { inputs: [{ name: 'value', type: t }], outputs: [] };
+  if (def.kind === 'receive') return { inputs: [], outputs: [{ name: 'value', type: t }] };
   return { inputs: def.inputs || [], outputs: def.outputs || [] };
 }
 
