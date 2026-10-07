@@ -2,7 +2,7 @@
 // Dev tool: drive the editor in headless Edge/Chrome over the DevTools
 // protocol, optionally run a script in the page, and save a screenshot.
 //
-//   node --experimental-websocket tools/ui_shot.mjs <url> <out.png> [--eval "js"] [--wait ms] [--size 1700x1000]
+//   node --experimental-websocket tools/ui_shot.mjs <url> <out.png|.jpg> [--eval "js"] [--wait ms] [--size 1700x1000] [--clip x,y,w,h]
 //
 // The page script can use window.fd (see the end of editor/editor.js) and
 // may return a value (or a promise), which is printed.
@@ -17,6 +17,8 @@ const opt = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const script = opt('--eval', '');
 const wait = Number(opt('--wait', '2500'));
 const [W, H] = opt('--size', '1700x1000').split('x').map(Number);
+const clip = opt('--clip', '');            // x,y,w,h in CSS pixels
+const jpeg = out && out.endsWith('.jpg');
 const browsers = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
@@ -57,7 +59,9 @@ async function main() {
     else if (r.result.result.value !== undefined) console.log(JSON.stringify(r.result.result.value));
     await sleep(600);
   }
-  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  const params = { format: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 86 } : {}) };
+  if (clip) { const [x, y, width, height] = clip.split(',').map(Number); params.clip = { x, y, width, height, scale: 1 }; }
+  const shot = await send('Page.captureScreenshot', params);
   fs.writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
   const logs = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.__errors || [])', returnByValue: true });
   if (logs.result.result.value !== '[]') console.log('errors:', logs.result.result.value);

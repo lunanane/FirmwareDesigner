@@ -292,7 +292,7 @@ function renderFrames() {
     el('rect', { class: 'frameBody', width: f.w, height: f.h, rx: 6, style: `--fc:${f.color}` }, grp);
     const head = el('rect', { class: 'frameHead', width: f.w, height: 20, rx: 6, style: `--fc:${f.color}`, 'data-frame-head': f.id }, grp);
     el('text', { class: 'frameTitle', x: 8, y: 14 }, grp).textContent = f.title;
-    el('rect', { class: 'frameResize', x: f.w - 12, y: f.h - 12, width: 12, height: 12, 'data-frame-resize': f.id }, grp);
+    el('rect', { class: 'frameResize', x: f.w - 12, y: f.h - 12, width: 12, height: 12, rx: 2, style: `--fc:${f.color}`, 'data-frame-resize': f.id }, grp);
     head.addEventListener('dblclick', (ev) => {
       ev.stopPropagation();
       const t = prompt('Frame title:', f.title);
