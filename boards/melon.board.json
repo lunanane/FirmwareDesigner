@@ -1,0 +1,8 @@
+{
+  "title": "WGD Modular Melon (HAGIWO MOD2, XIAO RP2350)",
+  "doc": "4 HP: XIAO RP2350 (Cortex-M33 150 MHz, FPU). Mono PWM audio out on GPIO1 (10-bit, ~10 Vpp), 3 pots (A0, A1, A2; pot 3 shares A2 with the CV jack, inverted, ~0..5 V - scaling not yet calibrated), gate inputs on GPIO7 and GPIO0, button on GPIO6, WS2812 LED on GPIO5. Bindings: pot:0..2, cv:0, gate:0..1, button:0. Built with arduino-cli + arduino-pico, flashed as UF2.",
+  "target": "melon",
+  "fqbn": "rp2040:rp2040:seeed_xiao_rp2350",
+  "audio": { "sampleRate": 48000, "fullScaleVolts": 5 },
+  "cvScale": { "voltsAtRaw0": 5.0, "voltsAtRawMax": 0.0, "doc": "inverting input stage; adjust after measuring" }
+}

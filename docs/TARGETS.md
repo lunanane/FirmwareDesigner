@@ -69,6 +69,7 @@ ship:
 | `patch_init` | Patch SM | Electrosmith Patch.Init(): 4 knobs, 4 CV, 2 gates, button and toggle. Not yet verified on hardware. |
 | `arplus` | Patch SM | Delegates to the dedicated ArPlus target (below). |
 | `amyboard` | ESP32-S3 | Dedicated ESP-IDF target: a native app replacing AMY/Tulip. See [targets/amyboard/README.md](../targets/amyboard/README.md). |
+| `melon` | XIAO RP2350 | Dedicated arduino-cli target for the WGD Modular Melon (below). |
 
 ```json
 {
@@ -137,3 +138,54 @@ with libDaisy. `fdc flash --target arplus` flashes it.
 
 Pot index → panel name: 0 TONE, 1 CHORD, 2 TONIC, 3 CHORD SIZE, 4 RESONANCE,
 5 CUTOFF, 6 CONTOUR, 7 ASSIGN, 8 STRINGS, 9 WIDTH.
+
+## melon
+
+The WGD Modular Melon is HAGIWO's MOD2 hardware: a 4 HP module on a Seeed
+XIAO RP2350 (Cortex-M33 at 150 MHz with a single-precision FPU, 520 KB SRAM,
+2 MB flash). `fdc build --target melon` builds
+`build/melon/<name>/build/fd_<name>.ino.uf2` with **arduino-cli** and the
+**arduino-pico** core (`rp2040:rp2040`, FQBN `rp2040:rp2040:seeed_xiao_rp2350`),
+the same toolchain as the official firmwares
+(github.com/wgd-modular/melon-firmwares).
+
+One-time setup:
+
+```
+arduino-cli config init --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+arduino-cli core update-index
+arduino-cli core install rp2040:rp2040
+arduino-cli lib install "Adafruit NeoPixel"
+```
+
+The driver looks for `%LOCALAPPDATA%\Programs\arduino-cli\arduino-cli.exe`,
+then `arduino-cli` on the PATH; `arduinoCli` in `fd.config.json` overrides it.
+
+- **Audio:** `PWMAudio` on GPIO1 (DMA, 48 kHz, blocks of 32) into the
+  module's RC filter. It is mono: the jack carries the mean of the patch
+  outputs, and 5 V is full scale. The PWM gives roughly 10 bits.
+- **Cores:** core 0 renders audio. Core 1 reads the controls at about 1 kHz
+  and drives the WS2812 LED, which flashes on every trigger.
+- **Controls and bindings** (`targets.melon.bind`):
+
+  | binding | hardware |
+  |---|---|
+  | `pot:0`, `pot:1`, `pot:2` | POT1 (A0), POT2 (A1), POT3 (A2) |
+  | `cv:0` | the CV jack. It shares A2 with POT3, so a patch uses one or the other. |
+  | `gate:0`, `gate:1` | IN1 (GPIO7), IN2 (GPIO0); digital |
+  | `button:0` | the button (GPIO6) |
+
+  - Unbound params take the pots in order, and toggles take the button.
+  - Unbound triggers take the gates, then the button.
+  - CV ins take the CV jack. Gate-mode CV ins take a free gate jack and read
+    0 / 5 V.
+  - Anything left over keeps its default value (CV ins: 0 V).
+- **CV scaling is not calibrated.** The input stage inverts, and the sources
+  disagree on its range. The board file maps the ADC linearly from 5 V at
+  raw 0 to 0 V at full scale (`cvScale` in `boards/melon.board.json`).
+  Measure the jack and adjust before relying on V/oct.
+- **CPU:** 48 kHz leaves about 3100 cycles per sample. All examples build
+  (65–73 KB), but none has run on a module yet. If a patch glitches, lower
+  `audio.sampleRate` in the board file.
+- **Flashing:** `fdc flash --target melon` copies the .uf2 onto the RP2350
+  boot drive. To get that drive, hold BOOT on the XIAO and tap RESET.

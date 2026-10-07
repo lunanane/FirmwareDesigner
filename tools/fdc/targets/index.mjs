@@ -7,9 +7,10 @@ import * as distingnt from './distingnt.mjs';
 import * as arplus from './arplus.mjs';
 import * as daisy from './daisy.mjs';
 import * as amyboard from './amyboard.mjs';
+import * as melon from './melon.mjs';
 import { loadBoard, listBoards } from '../boards.mjs';
 
-export const FIXED = { host, distingnt, arplus, amyboard };
+export const FIXED = { host, distingnt, arplus, amyboard, melon };
 
 // -> {target, name, opts} or null. name is the build directory / graph
 // "targets" key.
