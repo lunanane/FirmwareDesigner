@@ -33,6 +33,8 @@ node test/grid_apps.mjs                    # the end-to-end test
 node tools/serve.mjs                       # the editor; open examples/mlr.fdg.json
 ```
 
+Running a grid app in your own firmware (any board with an SD card, a grid and a DAC): [examples/any_firmware/README.md](../examples/any_firmware/README.md).
+
 ## The patterns
 
 Each piece below is a general mechanism. MLR is only the first app that uses it.
