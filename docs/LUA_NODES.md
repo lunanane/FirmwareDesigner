@@ -1,5 +1,10 @@
 # Lua grid nodes (design)
 
+> Built differently: every `scripts/**/*.lua` file with an `@fd-node` header is
+> now its own node type, with grid `keys` / `leds` wires and an iii-style API.
+> See [GRID_APPS.md](GRID_APPS.md). The notes below are the original plan for
+> running the existing 8×4 scripts unchanged; that is still to do on top of it.
+
 Goal: prototype 8×4 grid sequencer scripts and the synthesis they play in one
 patch. The scripts already written for Hyper_Rasp (`E:/claude/_HYPER_RASP/scripts/*.lua`)
 and the mp44 macropad (`E:/claude/MacroPad_Mp44/iii-mp44`, which runs the same

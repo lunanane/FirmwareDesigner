@@ -1,0 +1,226 @@
+{
+  "format": "fd-graph/1",
+  "name": "plaits_additive",
+  "label": "Plaits Harmonic (Additive)",
+  "doc": "Mutable Instruments Plaits engine 12 (Harmonic (Additive)) as a voice: Note In -> plaits.additive -> low-pass gate -> out 1 (aux -> out 2). Harmonics / Timbre / Morph are the Plaits knobs, Decay is the LPG decay. Vendored from pichenettes/eurorack (MIT), see third_party/mi_plaits/ATTRIBUTION.md.",
+  "targets": {
+    "hermod": {
+      "file": "PL_ADD",
+      "name": "PL Harmonic",
+      "author": "FirmwareDesigner",
+      "groups": [
+        [
+          "Harmonics",
+          "Timbre"
+        ],
+        [
+          "Morph",
+          "Decay"
+        ]
+      ],
+      "groupNames": [
+        "TONE",
+        "MORPH"
+      ],
+      "outScale": 0.6699
+    }
+  },
+  "nodes": {
+    "note": {
+      "type": "io.note",
+      "props": {
+        "name": "Note"
+      },
+      "pos": [
+        40,
+        40
+      ]
+    },
+    "harmonics": {
+      "type": "io.param",
+      "props": {
+        "name": "Harmonics",
+        "min": 0,
+        "max": 1,
+        "default": 0.3,
+        "decimals": 2
+      },
+      "pos": [
+        260,
+        40
+      ]
+    },
+    "timbre": {
+      "type": "io.param",
+      "props": {
+        "name": "Timbre",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "decimals": 2
+      },
+      "pos": [
+        380,
+        40
+      ]
+    },
+    "morph": {
+      "type": "io.param",
+      "props": {
+        "name": "Morph",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "decimals": 2
+      },
+      "pos": [
+        500,
+        40
+      ]
+    },
+    "decay": {
+      "type": "io.param",
+      "props": {
+        "name": "Decay",
+        "min": 0,
+        "max": 1,
+        "default": 0.5,
+        "decimals": 2
+      },
+      "pos": [
+        620,
+        40
+      ]
+    },
+    "engine": {
+      "type": "plaits.additive",
+      "props": {
+        "free_run": 0
+      },
+      "pos": [
+        40,
+        160
+      ]
+    },
+    "lpg_out": {
+      "type": "plaits.lpg",
+      "values": {
+        "gain": 0.8,
+        "bypass": 0
+      },
+      "props": {
+        "level_mode": 0,
+        "dcBlock": 1
+      },
+      "pos": [
+        40,
+        400
+      ]
+    },
+    "lpg_aux": {
+      "type": "plaits.lpg",
+      "values": {
+        "gain": 0.8,
+        "bypass": 0
+      },
+      "props": {
+        "level_mode": 0,
+        "dcBlock": 1
+      },
+      "pos": [
+        40,
+        520
+      ]
+    },
+    "out1": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 0
+      },
+      "pos": [
+        40,
+        660
+      ]
+    },
+    "out2": {
+      "type": "io.audio_out",
+      "props": {
+        "channel": 1
+      },
+      "pos": [
+        260,
+        660
+      ]
+    }
+  },
+  "edges": [
+    [
+      "note.pitch",
+      "engine.note"
+    ],
+    [
+      "note.gate",
+      "engine.gate"
+    ],
+    [
+      "note.trig",
+      "engine.trig"
+    ],
+    [
+      "note.velocity",
+      "engine.accent"
+    ],
+    [
+      "harmonics.value",
+      "engine.harmonics"
+    ],
+    [
+      "timbre.value",
+      "engine.timbre"
+    ],
+    [
+      "morph.value",
+      "engine.morph"
+    ],
+    [
+      "engine.out",
+      "lpg_out.in"
+    ],
+    [
+      "engine.aux",
+      "lpg_aux.in"
+    ],
+    [
+      "note.trig",
+      "lpg_out.trig"
+    ],
+    [
+      "note.trig",
+      "lpg_aux.trig"
+    ],
+    [
+      "note.pitch",
+      "lpg_out.note"
+    ],
+    [
+      "note.pitch",
+      "lpg_aux.note"
+    ],
+    [
+      "decay.value",
+      "lpg_out.decay"
+    ],
+    [
+      "decay.value",
+      "lpg_aux.decay"
+    ],
+    [
+      "lpg_out.out",
+      "out1.in"
+    ],
+    [
+      "lpg_aux.out",
+      "out2.in"
+    ]
+  ]
+}

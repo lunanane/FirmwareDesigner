@@ -242,5 +242,32 @@ const loopOf = (src) => src.slice(src.indexOf('for (int i = 0; i < n; ++i)'));
     w.triggers.map((t) => t.widget).join() === 'button', JSON.stringify([w.params, w.triggers]));
 }
 
+// io.note: a monophonic note input (pitch / gate / velocity control values, a trig like io.trigger).
+{
+  const g = graph({ n: { type: 'io.note', props: { name: 'N' } }, f0: { type: 'math.note_to_f0' }, ph: { type: 'osc.phasor' },
+    e: { type: 'env.exp_decay' }, m: { type: 'math.mul' }, g: { type: 'math.mul' }, o: { type: 'io.audio_out' } },
+  [['n.pitch', 'f0.note'], ['f0.out', 'ph.f'], ['n.trig', 'e.trig'], ['n.velocity', 'e.start'], ['ph.phase', 'm.a'], ['e.out', 'm.b'],
+    ['m.out', 'g.a'], ['n.gate', 'g.b'], ['g.out', 'o.in']]);
+  const { r, err } = tryCompile(g);
+  check('io.note compiles', !!r, err);
+  const hdr = r ? r.header : '', src = r ? r.source : '';
+  check('Patch has kNumNotes = 1 and the note methods', /kNumNotes = 1/.test(hdr) && /void noteOn\(float note, float vel, bool legato\)/.test(hdr) &&
+    /void noteOff\(\)/.test(hdr) && /void setPitch\(float note\)/.test(hdr), hdr);
+  check('legato noteOn does not set trig', /if \(!legato\) note_trig_ = true;/.test(hdr));
+  check('note outputs are control values read once per block', /const float v_n_pitch = note_pitch_;/.test(src) &&
+    /const float v_n_gate = note_gate_ \? 1\.0f : 0\.0f;/.test(src) && /const float v_n_velocity = note_vel_;/.test(src) &&
+    /const bool v_n_trig = note_trig_;/.test(src) && src.indexOf('v_n_pitch') < src.indexOf('for (int i = 0; i < n; ++i)'), src);
+  check('trig fires on sample 0 of an audio consumer only', /n_e\.tick\(\(v_n_trig && i == 0\)/.test(src), loopOf(src));
+  check('trig is cleared after the block, note-off deferred when it shares the block', /note_trig_ = false;\n {2}if \(note_off_\)/.test(src), src.slice(-400));
+  check('info reports the note input', r && r.info.note && r.info.note.name === 'N');
+  const two = tryCompile(graph({ a: { type: 'io.note', props: { name: 'A' } }, b: { type: 'io.note', props: { name: 'B' } } }, [])).err;
+  check('two io.note nodes are rejected', two && /at most one Note In/.test(two) && /a, b/.test(two), two);
+  const none = tryCompile(graph({ t: { type: 'io.trigger', props: { name: 'T' } }, o: { type: 'io.audio_out' } }, [['t.velocity', 'o.in']])).r;
+  check('without io.note: kNumNotes = 0 and no-op note methods', none && /kNumNotes = 0/.test(none.header) && /void noteOn\(float, float, bool\) \{\}/.test(none.header) &&
+    !/note_pitch_/.test(none.header) && none.info.note === null);
+  const prev = compileForEditor(g, lib, {});
+  check('the editor preview accepts a graph with io.note', prev && prev.info.note && prev.info.audioOut === 1);
+}
+
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

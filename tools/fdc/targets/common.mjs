@@ -10,6 +10,14 @@ export const slash = (p) => p.split(path.sep).join('/');
 // The graph's explicit bindings for one target ("targets": {key: {"bind": {...}}}).
 export const bindMap = (graph, key) => (graph.targets && graph.targets[key] && graph.targets[key].bind) || {};
 
+// io.note (a monophonic note input) exists on the hermod target and in the host preview only.
+export function requireNoNote(result, target) {
+  if (result.info.note) {
+    throw new Error(`io.note (${result.info.note.id}) is not supported on ${target}: it is a note input for the hermod target ` +
+      `(and the host preview). Use io.trigger / io.cv_in (V/oct) for this target.`);
+  }
+}
+
 export const NONE = Object.freeze({ kind: 'none', index: 0 });
 
 // Free hardware inputs per kind. Explicit bindings are marked first, then the
@@ -66,9 +74,9 @@ export const libDaisyMissing = (cfg) => `libDaisy not built at ${path.resolve(cf
 
 // A libDaisy Makefile. Every path is relative to outDir: make and Windows
 // drive letters do not mix. Vendored code is included with -isystem.
-export function writeDaisyMakefile(outDir, { comment, name, sources, includeDirs = [], app, libDaisy }) {
+export function writeDaisyMakefile(outDir, { comment, name, sources, includeDirs = [], frontDirs = [], app, libDaisy }) {
   const rel = (p) => slash(path.relative(outDir, p));
-  const incs = includeFlags([outDir, ...includeDirs]).map(slash)
+  const incs = includeFlags([outDir, ...includeDirs], frontDirs).map(slash)
     .map((f) => (/third_party/.test(f) ? f.replace(/^-I/, '-isystem ') : f));
   fs.writeFileSync(path.join(outDir, 'Makefile'), [
     `# ${comment}`,

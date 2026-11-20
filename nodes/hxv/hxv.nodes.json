@@ -1,0 +1,330 @@
+{
+  "include": "third_party/hxv/hxv.h",
+  "nodes": [
+    {
+      "type": "hxv.note_inc",
+      "label": "HXV Note > Inc",
+      "category": "HXV",
+      "doc": "MIDI note (semitones) -> phase increment per sample, hxv_note_inc(): 440 Hz * 2^((note - 69) / 12) / sr, with hxv's exp2 approximation.",
+      "inputs": [
+        {
+          "name": "pitch",
+          "type": "float",
+          "default": 60
+        }
+      ],
+      "outputs": [
+        {
+          "name": "inc",
+          "type": "float",
+          "expr": "(440.f * hxv_exp2(({pitch} - 69.f) / 12.f) / ctx_.sampleRate)"
+        }
+      ]
+    },
+    {
+      "type": "hxv.key_oct",
+      "label": "HXV Key Octaves",
+      "category": "HXV",
+      "doc": "Octaves above middle C: (note - 60) / 12, the input of the filter keytracking.",
+      "inputs": [
+        {
+          "name": "pitch",
+          "type": "float",
+          "default": 60
+        }
+      ],
+      "outputs": [
+        {
+          "name": "key_oct",
+          "type": "float",
+          "expr": "(({pitch} - 60.f) / 12.f)"
+        }
+      ]
+    },
+    {
+      "type": "hxv.gain",
+      "label": "HXV Gain",
+      "category": "HXV",
+      "doc": "Voice gain: (0.35 + 0.65 * velocity) * amp.",
+      "inputs": [
+        {
+          "name": "vel",
+          "type": "float",
+          "default": 0.8
+        },
+        {
+          "name": "amp",
+          "type": "float",
+          "default": 0.64
+        }
+      ],
+      "outputs": [
+        {
+          "name": "gain",
+          "type": "float",
+          "expr": "((0.35f + 0.65f * {vel}) * {amp})"
+        }
+      ]
+    },
+    {
+      "type": "hxv.pitch_mod",
+      "label": "HXV Pitch Mod",
+      "category": "HXV",
+      "doc": "Pitch multiplier: (1 + drift * drift_amt + lfo * lfo_pitch) * 2^(fenv * env_pitch) (ENV>PITCH: zaps and drops).",
+      "inputs": [
+        {
+          "name": "drift",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "drift_amt",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "lfo",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "lfo_pitch",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "env_pitch",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "fenv",
+          "type": "float",
+          "default": 0
+        }
+      ],
+      "outputs": [
+        {
+          "name": "pm",
+          "type": "float",
+          "expr": "((1.f + {drift} * {drift_amt} + {lfo} * {lfo_pitch}) * ({env_pitch} != 0.f ? hxv_exp2({fenv} * {env_pitch}) : 1.f))"
+        }
+      ]
+    },
+    {
+      "type": "hxv.dt",
+      "label": "HXV Master Inc",
+      "category": "HXV",
+      "doc": "The master phase increment: glided note increment * pitch multiplier, limited to 0.45.",
+      "inputs": [
+        {
+          "name": "inc",
+          "type": "float",
+          "default": 0.01
+        },
+        {
+          "name": "pm",
+          "type": "float",
+          "default": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "dt",
+          "type": "float",
+          "expr": "(({inc} * {pm}) > 0.45f ? 0.45f : ({inc} * {pm}))"
+        }
+      ]
+    },
+    {
+      "type": "hxv.detune",
+      "label": "HXV Detune",
+      "category": "HXV",
+      "doc": "Increments of the two SPREAD oscillators: dt * r2 and dt * r3 (r3 limited to 0.45).",
+      "inputs": [
+        {
+          "name": "dt",
+          "type": "float",
+          "default": 0.01
+        },
+        {
+          "name": "r2",
+          "type": "float",
+          "default": 1
+        },
+        {
+          "name": "r3",
+          "type": "float",
+          "default": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "inc2",
+          "type": "float",
+          "expr": "({dt} * {r2})"
+        },
+        {
+          "name": "inc3",
+          "type": "float",
+          "expr": "(({dt} * {r3}) > 0.45f ? 0.45f : ({dt} * {r3}))"
+        }
+      ]
+    },
+    {
+      "type": "hxv.shape_s",
+      "label": "HXV Shape Mod",
+      "category": "HXV",
+      "doc": "SHAPE plus the LFO: clamp(shape + lfo * lfo_shape, 0, 1).",
+      "inputs": [
+        {
+          "name": "shape",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "lfo",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "lfo_shape",
+          "type": "float",
+          "default": 0
+        }
+      ],
+      "outputs": [
+        {
+          "name": "s",
+          "type": "float",
+          "expr": "(({shape} + {lfo} * {lfo_shape}) < 0.f ? 0.f : (({shape} + {lfo} * {lfo_shape}) > 1.f ? 1.f : ({shape} + {lfo} * {lfo_shape})))"
+        }
+      ]
+    },
+    {
+      "type": "hxv.shape_pwm",
+      "label": "HXV Shape > m, w",
+      "category": "HXV",
+      "doc": "SHAPE s (0..1) -> VA pulse mix m (0..1 over the first half, then 1), pulse width w (0.5 narrowing to 0.05) and the PM modulation index (2 s^2).",
+      "inputs": [
+        {
+          "name": "s",
+          "type": "float",
+          "default": 0
+        }
+      ],
+      "outputs": [
+        {
+          "name": "m",
+          "type": "float",
+          "expr": "({s} < 0.5f ? 2.f * {s} : 1.f)"
+        },
+        {
+          "name": "w",
+          "type": "float",
+          "expr": "({s} < 0.5f ? 0.5f : 0.5f - 0.9f * ({s} - 0.5f))"
+        },
+        {
+          "name": "mod_idx",
+          "type": "float",
+          "expr": "({s} * {s} * 2.f)"
+        }
+      ]
+    },
+    {
+      "type": "hxv.over_r",
+      "label": "HXV Over Ratio",
+      "category": "HXV",
+      "doc": "OVER ratio of the sync saw: over_r + fenv * env_over (ENV>OVER: the per-note sync sweep).",
+      "inputs": [
+        {
+          "name": "over_r",
+          "type": "float",
+          "default": 1
+        },
+        {
+          "name": "fenv",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "env_over",
+          "type": "float",
+          "default": 0
+        }
+      ],
+      "outputs": [
+        {
+          "name": "r",
+          "type": "float",
+          "expr": "({over_r} + {fenv} * {env_over})"
+        }
+      ]
+    },
+    {
+      "type": "hxv.select",
+      "label": "HXV Select",
+      "category": "HXV",
+      "doc": "sel ? b : a.",
+      "inputs": [
+        {
+          "name": "sel",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "a",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "b",
+          "type": "float",
+          "default": 0
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "float",
+          "expr": "({sel} ? {b} : {a})"
+        }
+      ]
+    },
+    {
+      "type": "hxv.vca",
+      "label": "HXV VCA",
+      "category": "HXV",
+      "doc": "y * e * gain while the voice runs, exactly 0 when it is idle.",
+      "inputs": [
+        {
+          "name": "run",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "y",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "e",
+          "type": "float",
+          "default": 0
+        },
+        {
+          "name": "gain",
+          "type": "float",
+          "default": 0
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "float",
+          "expr": "({run} ? {y} * {e} * {gain} : 0.f)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 # Writing nodes
 
-There are three kinds of node definition. All of them appear in the editor
+There are four kinds of node definition (the fourth, Lua script nodes, is
+described in [GRID_APPS.md](GRID_APPS.md#2-a-script-file-is-a-node-type)). All of them appear in the editor
 palette as soon as the file exists; reload the page (or `node tools/fdc/cli.mjs nodes`).
 
 ## 1. C++ node (`nodes/**/*.h`)
@@ -55,6 +56,7 @@ Other optional fields:
 |-------|---------|
 | `include` | header to include (default: this file, relative to `nodes/`) |
 | `sources` | `.cc` files to compile once into the unity build (repo-relative) |
+| `includeDirs` | repo-relative directories that go on the include path BEFORE the default ones (`third_party/mi_drums` ...) for every graph that uses this node, e.g. `["third_party/mi_plaits"]`, so a vendored tree keeps upstream's own `#include "plaits/..."` lines. If another live node uses a header of the same name that is a different file in the default tree, compiling fails with a clear message (the two copies share include guards and symbols). Identical files and their `sources` are shared. See `tools/fdc/vendor.mjs`; every target passes `result.info.includeDirs` to `includeFlags()` |
 | `globals` | definitions emitted once, e.g. `"float plaits::kSampleRate = 48000.0f;"` |
 | `onInit`  | statements run in `Patch::init()` before nodes init, e.g. `"plaits::kSampleRate = ctx_.sampleRate;"` |
 
@@ -93,7 +95,7 @@ that uses it.
 ## Porting checklist (from the disting NT work)
 
 - Vendor only the files you need into `third_party/<name>/`. Keep the original
-  include paths and record your changes in `ATTRIBUTION.md`.
+  include paths (do not rewrite `#include` lines: select the tree with `includeDirs`) and record your changes in `ATTRIBUTION.md`.
 - Hard-coded sample rates become runtime globals set from `onInit`.
 - Prefer the source's own fast approximations. For the disting NT, avoid libm
   calls that its loader does not resolve. `fdc build --target distingnt`
@@ -104,3 +106,14 @@ that uses it.
   3. Add both to `test/equivalence.mjs` and keep going until it is
      bit-identical.
   4. Rewire it freely after that.
+
+## Nodes that need the host: grid, transport, per-target sources
+
+- `"grid": true` gives the Patch a `fd::GridDevice grid_` (call templates may pass `grid_`); see GRID_APPS.md.
+- `"transport": true` gives the Patch a `fd::Transport transport_` (the host's absolute 24 PPQN tick count and run flag,
+  `fd/transport.h`) fed by `Patch::transport(tick, running)` at the start of every block. A call template passes it
+  with `{self}.tick(transport_, {args})`; `nodes/seq/transport.h` is the example. A patch without such a node gets a
+  no-op `transport()`.
+- `"targetSources": {"host": [...], "hermod": [...]}` lists the files a target compiles for the node (a runtime
+  backend). A target with no entry refuses the node at compile time. On the Hermod each file is its own object with its
+  own symbol audit (docs/TARGETS.md): keep audio-path code double-free.

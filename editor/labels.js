@@ -7,7 +7,8 @@ export const CHAR_W = 5.8;      // label font width estimate (10 px UI font)
 export const ROW_H = 14;
 const GAP = 5;
 
-export const TYPE_SYMBOL = { float: '●', trig: '▲', bool: '■', int: '◆' };
+// keys / leds: grid wires, playcmd: sample-player commands (docs/GRID_APPS.md).
+export const TYPE_SYMBOL = { float: '●', trig: '▲', bool: '■', int: '◆', keys: '▦', leds: '▦', playcmd: '▶' };
 
 // items: [{x, text, ...}] (any order). Returns them sorted by x with
 // {row, x0, w}: x0/w is the label box, row 0 is nearest the node.

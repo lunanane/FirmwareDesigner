@@ -28,6 +28,7 @@ node tools/fdc/cli.mjs nodes                                                   #
 node tools/fdc/cli.mjs build graphs/examples/plaits_drums.fdg.json --target host
 node tools/fdc/cli.mjs build graphs/examples/plaits_drums.fdg.json --target distingnt
 node tools/fdc/cli.mjs build graphs/examples/plaits_drums.fdg.json --target arplus
+node tools/fdc/cli.mjs build graphs/examples/hermod_simple_voice.fdg.json --target hermod   # build/hermod/.../SIMPLEV.HXP
 node tools/fdc/cli.mjs flash graphs/examples/plaits_drums.fdg.json --target distingnt   # nt_push.py
 node tools/fdc/cli.mjs flash graphs/examples/plaits_drums.fdg.json --target arplus      # flash.py logic
 ```

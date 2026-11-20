@@ -79,6 +79,39 @@
       "widget": "trigger"
     },
     {
+      "type": "io.note",
+      "label": "Note In",
+      "category": "IO",
+      "builtin": true,
+      "doc": "A monophonic note input (at most one per patch). pitch: MIDI semitones, 60 = C4, fractions allowed (follows glide / pitch bend). gate: 1 while the note is held. velocity 0..1, latched at note-on. trig fires at the start of the block after a note-on, not for a legato note. Hermod: the voice's note events. Preview: a default note pattern.",
+      "props": {
+        "name": {
+          "type": "string",
+          "default": "Note"
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "pitch",
+          "type": "float"
+        },
+        {
+          "name": "gate",
+          "type": "float"
+        },
+        {
+          "name": "velocity",
+          "type": "float"
+        },
+        {
+          "name": "trig",
+          "type": "trig"
+        }
+      ],
+      "role": "note"
+    },
+    {
       "type": "io.audio_in",
       "label": "Audio In",
       "category": "IO",
@@ -107,6 +140,11 @@
         "channel": {
           "type": "int",
           "default": 0
+        },
+        "name": {
+          "type": "string",
+          "default": "",
+          "doc": "shown by targets with named outputs (Hermod: MIX, T1 ...); empty = OUT / OUT2 ..."
         }
       },
       "inputs": [

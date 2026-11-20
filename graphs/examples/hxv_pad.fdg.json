@@ -1,0 +1,148 @@
+{
+  "format": "fd-graph/1",
+  "name": "hxv_pad",
+  "label": "HXV Pad",
+  "doc": "voicelab demo 04, the lush pad (4 voices): SHAPE 62 with a PWM LFO, SPREAD 72, DRIFT 55, slow attack and release, a slow cutoff LFO. The demo also moves CUTOFF 48 -> 70 -> 48 over 16 s. Parameters follow the Hermod PARAM page: P1 OSC, P2 SUB, P3 FILTER, P4 FILT2, P5 COLOR, P6 ENV, P7 LFO, P8 MOD. Built from the granular HXV voice (open \"voice\" to repatch it).",
+  "targets": {
+    "hermod": {
+      "file": "HXVPAD",
+      "name": "HXV Pad",
+      "author": "HermodX",
+      "outScale": 1,
+      "groups": [
+        [
+          "MODEL",
+          "SHAPE",
+          "OVER",
+          "SPREAD"
+        ],
+        [
+          "SUB",
+          "SUBW",
+          "DRIFT",
+          "GLIDE"
+        ],
+        [
+          "CUTOFF",
+          "RESO",
+          "FENV",
+          "FDEC"
+        ],
+        [
+          "TYPE",
+          "ACCENT",
+          "KEYTRK",
+          "LEVEL"
+        ],
+        [
+          "FOLD",
+          "DRIVE",
+          "CRUSH",
+          "GRIT"
+        ],
+        [
+          "ATTACK",
+          "DECAY",
+          "SUSTAIN",
+          "RELEASE"
+        ],
+        [
+          "RATE",
+          "L>PITCH",
+          "L>SHAPE",
+          "L>CUT"
+        ],
+        [
+          "E>OVER",
+          "E>PITCH",
+          "WEIGHT"
+        ]
+      ],
+      "groupNames": [
+        "OSC",
+        "SUB",
+        "FILTER",
+        "FILT2",
+        "COLOR",
+        "ENV",
+        "LFO",
+        "MOD"
+      ],
+      "maxVoices": 4
+    }
+  },
+  "nodes": {
+    "note": {"type":"io.note","props":{"name":"Note"},"pos":[40,40]},
+    "p_model": {"type":"io.param","props":{"name":"MODEL","min":0,"max":1,"default":0,"decimals":0},"pos":[200,40]},
+    "p_shape": {"type":"io.param","props":{"name":"SHAPE","min":0,"max":99,"default":62,"decimals":0},"pos":[320,40]},
+    "p_over": {"type":"io.param","props":{"name":"OVER","min":0,"max":99,"default":0,"decimals":0},"pos":[440,40]},
+    "p_spread": {"type":"io.param","props":{"name":"SPREAD","min":0,"max":99,"default":72,"decimals":0},"pos":[560,40]},
+    "p_sub": {"type":"io.param","props":{"name":"SUB","min":0,"max":99,"default":14,"decimals":0},"pos":[680,40]},
+    "p_subwave": {"type":"io.param","props":{"name":"SUBW","min":0,"max":1,"default":0,"decimals":0},"pos":[800,40]},
+    "p_drift": {"type":"io.param","props":{"name":"DRIFT","min":0,"max":99,"default":55,"decimals":0},"pos":[920,40]},
+    "p_glide": {"type":"io.param","props":{"name":"GLIDE","min":0,"max":99,"default":0,"decimals":0},"pos":[1040,40]},
+    "p_cutoff": {"type":"io.param","props":{"name":"CUTOFF","min":0,"max":99,"default":55,"decimals":0},"pos":[200,100]},
+    "p_reso": {"type":"io.param","props":{"name":"RESO","min":0,"max":99,"default":18,"decimals":0},"pos":[320,100]},
+    "p_fenv": {"type":"io.param","props":{"name":"FENV","min":0,"max":99,"default":10,"decimals":0},"pos":[440,100]},
+    "p_fdecay": {"type":"io.param","props":{"name":"FDEC","min":0,"max":99,"default":60,"decimals":0},"pos":[560,100]},
+    "p_ftype": {"type":"io.param","props":{"name":"TYPE","min":0,"max":4,"default":0,"decimals":0},"pos":[680,100]},
+    "p_accent": {"type":"io.param","props":{"name":"ACCENT","min":0,"max":99,"default":50,"decimals":0},"pos":[800,100]},
+    "p_keytrk": {"type":"io.param","props":{"name":"KEYTRK","min":0,"max":99,"default":50,"decimals":0},"pos":[920,100]},
+    "p_level": {"type":"io.param","props":{"name":"LEVEL","min":0,"max":99,"default":70,"decimals":0},"pos":[1040,100]},
+    "p_fold": {"type":"io.param","props":{"name":"FOLD","min":0,"max":99,"default":0,"decimals":0},"pos":[200,160]},
+    "p_drive": {"type":"io.param","props":{"name":"DRIVE","min":0,"max":99,"default":0,"decimals":0},"pos":[320,160]},
+    "p_crush": {"type":"io.param","props":{"name":"CRUSH","min":0,"max":99,"default":0,"decimals":0},"pos":[440,160]},
+    "p_grit": {"type":"io.param","props":{"name":"GRIT","min":0,"max":99,"default":0,"decimals":0},"pos":[560,160]},
+    "p_attack": {"type":"io.param","props":{"name":"ATTACK","min":0,"max":99,"default":62,"decimals":0},"pos":[680,160]},
+    "p_decay": {"type":"io.param","props":{"name":"DECAY","min":0,"max":99,"default":70,"decimals":0},"pos":[800,160]},
+    "p_sustain": {"type":"io.param","props":{"name":"SUSTAIN","min":0,"max":99,"default":85,"decimals":0},"pos":[920,160]},
+    "p_release": {"type":"io.param","props":{"name":"RELEASE","min":0,"max":99,"default":70,"decimals":0},"pos":[1040,160]},
+    "p_lfo_rate": {"type":"io.param","props":{"name":"RATE","min":0,"max":99,"default":30,"decimals":0},"pos":[200,220]},
+    "p_lfo_pitch": {"type":"io.param","props":{"name":"L>PITCH","min":0,"max":99,"default":0,"decimals":0},"pos":[320,220]},
+    "p_lfo_shape": {"type":"io.param","props":{"name":"L>SHAPE","min":0,"max":99,"default":60,"decimals":0},"pos":[440,220]},
+    "p_lfo_cut": {"type":"io.param","props":{"name":"L>CUT","min":0,"max":99,"default":25,"decimals":0},"pos":[560,220]},
+    "p_env_over": {"type":"io.param","props":{"name":"E>OVER","min":0,"max":99,"default":0,"decimals":0},"pos":[680,220]},
+    "p_env_pitch": {"type":"io.param","props":{"name":"E>PITCH","min":0,"max":99,"default":0,"decimals":0},"pos":[800,220]},
+    "p_weight": {"type":"io.param","props":{"name":"WEIGHT","min":0,"max":99,"default":0,"decimals":0},"pos":[920,220]},
+    "voice": {"type":"hxv.voice_granular","pos":[200,340]},
+    "out": {"type":"io.audio_out","props":{"channel":0},"pos":[200,520]}
+  },
+  "edges": [
+    ["p_model.value","voice.model"],
+    ["p_shape.value","voice.shape"],
+    ["p_over.value","voice.over"],
+    ["p_spread.value","voice.spread"],
+    ["p_sub.value","voice.sub"],
+    ["p_subwave.value","voice.subwave"],
+    ["p_drift.value","voice.drift"],
+    ["p_glide.value","voice.glide"],
+    ["p_cutoff.value","voice.cutoff"],
+    ["p_reso.value","voice.reso"],
+    ["p_fenv.value","voice.fenv"],
+    ["p_fdecay.value","voice.fdecay"],
+    ["p_ftype.value","voice.ftype"],
+    ["p_accent.value","voice.accent"],
+    ["p_keytrk.value","voice.keytrk"],
+    ["p_level.value","voice.level"],
+    ["p_fold.value","voice.fold"],
+    ["p_drive.value","voice.drive"],
+    ["p_crush.value","voice.crush"],
+    ["p_grit.value","voice.grit"],
+    ["p_attack.value","voice.attack"],
+    ["p_decay.value","voice.decay"],
+    ["p_sustain.value","voice.sustain"],
+    ["p_release.value","voice.release"],
+    ["p_lfo_rate.value","voice.lfo_rate"],
+    ["p_lfo_pitch.value","voice.lfo_pitch"],
+    ["p_lfo_shape.value","voice.lfo_shape"],
+    ["p_lfo_cut.value","voice.lfo_cut"],
+    ["p_env_over.value","voice.env_over"],
+    ["p_env_pitch.value","voice.env_pitch"],
+    ["p_weight.value","voice.weight"],
+    ["note.pitch","voice.pitch"],
+    ["note.gate","voice.gate"],
+    ["note.velocity","voice.velocity"],
+    ["note.trig","voice.trig"],
+    ["voice.out","out.in"]
+  ]
+}

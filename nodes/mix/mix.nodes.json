@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    {"type": "mix.sum4", "label": "Mix 4", "category": "Mix",
+     "doc": "Sums four signals, each with its own gain.",
+     "inputs": [
+       {"name": "a", "type": "float", "default": 0}, {"name": "b", "type": "float", "default": 0},
+       {"name": "c", "type": "float", "default": 0}, {"name": "d", "type": "float", "default": 0},
+       {"name": "ga", "type": "float", "default": 1}, {"name": "gb", "type": "float", "default": 1},
+       {"name": "gc", "type": "float", "default": 1}, {"name": "gd", "type": "float", "default": 1}
+     ],
+     "outputs": [{"name": "out", "type": "float", "expr": "({a} * {ga} + {b} * {gb} + {c} * {gc} + {d} * {gd})"}]}
+  ]
+}

@@ -14,6 +14,7 @@
 //   8. emit      Patch struct (.h) + implementation (.cpp)
 
 import { subgraphPorts } from './library.mjs';
+import { resolveVendorTrees } from './vendor.mjs';
 import { parseProgram, toCpp, isBool, functionsUsed, FUNCS } from './shared/expr_lang.mjs';
 
 // ui is its own domain (the screen tick), not faster than audio: see rates.
@@ -35,7 +36,13 @@ function splitEnd(s, where) {
   return [s.slice(0, k), s.slice(k + 1)];
 }
 
-const cType = (t) => (t === 'float' ? 'float' : t === 'int' ? 'int' : 'bool');
+// Opaque wire types: structured values handed between ui-rate nodes (grid
+// apps, scripts, sample players; docs/GRID_APPS.md). They connect only to
+// their own type and never cross between process() and ui().
+const OPAQUE = { keys: 'const fd::GridKeys*', leds: 'const fd::GridLeds*', playcmd: 'fd::PlayCmd' };
+const OPAQUE_NONE = { keys: 'nullptr', leds: 'nullptr', playcmd: 'fd::PlayCmd()' };
+const isOpaque = (t) => Object.hasOwn(OPAQUE, t || '');
+const cType = (t) => OPAQUE[t] || (t === 'float' ? 'float' : t === 'int' ? 'int' : 'bool');
 
 export function fmtFloat(v) {
   const x = Number(v);
@@ -47,6 +54,7 @@ export function fmtFloat(v) {
 }
 
 function fmtLiteral(v, type, where) {
+  if (isOpaque(type)) return OPAQUE_NONE[type];
   if (type === 'bool' || type === 'trig') return v === true || v === 1 || v === 'true' ? 'true' : 'false';
   if (type === 'int') {
     const x = Math.trunc(Number(v));
@@ -352,7 +360,7 @@ function licensesOf(defs) {
 // ---------------------------------------------------------------- compile
 
 // Patch-level IO roles (control rate) and the outputs each provides.
-const PATCH_IO_OUTS = { param: ['value'], trigger: ['trig', 'velocity'], cv: ['volts'] };
+const PATCH_IO_OUTS = { param: ['value'], trigger: ['trig', 'velocity'], cv: ['volts'], note: ['pitch', 'gate', 'velocity', 'trig'] };
 const isPatchIo = (role) => Object.hasOwn(PATCH_IO_OUTS, role || '');
 // io.cv_in modes, in fd::CvInfo::mode order (runtime/include/fd/fd.h).
 const CV_MODES = ['bipolar5', 'unipolar5', 'unipolar10', 'voct', 'gate'];
@@ -381,6 +389,12 @@ export function compile(graph, lib, opts = {}) {
       throw new CompileError(`${b.type} has no input "${e.to[1]}" (node ${b.id})`, e.where);
     }
     const key = `${b.id}.${e.to[1]}`;
+    const ta = a.ports.outputs.find((p) => p.name === e.from[1]).type || 'float';
+    const tb = b.ports.inputs.find((p) => p.name === e.to[1]).type || 'float';
+    if ((isOpaque(ta) || isOpaque(tb)) && ta !== tb) {
+      throw new CompileError(`${a.id}.${e.from[1]} (${ta}) cannot connect to ${b.id}.${e.to[1]} (${tb}): ` +
+        `${isOpaque(ta) ? ta : tb} wires connect only to ${isOpaque(ta) ? ta : tb} ports`, e.where);
+    }
     if (incoming.has(key)) throw new CompileError(`input ${key} has more than one connection`, e.where);
     incoming.set(key, { node: a, port: e.from[1] });
   }
@@ -401,7 +415,7 @@ export function compile(graph, lib, opts = {}) {
     if (k === 'cpp') {
       for (const m of n.def.methods) {
         mk(n, { kind: m.rate === 'block' ? 'block' : 'method', method: m, ins: m.in || [], outs: m.out || [],
-          rateSpec: m.rate || 'auto', draw: !!m.draw, sink: !!m.draw });
+          rateSpec: m.rate || 'auto', draw: !!m.draw, sink: !!m.draw || !!m.sink });
       }
     } else if (k === 'pure' || k === 'inlet' || k === 'outlet' || k === 'send') {
       mk(n, { kind: 'pure', ins: n.ports.inputs.map((p) => p.name), outs: n.ports.outputs.map((p) => p.name),
@@ -513,6 +527,10 @@ export function compile(graph, lib, opts = {}) {
     for (const s of it.src) {
       if (!s.item || side(s.item) === 'init' || side(s.item) === side(it)) continue;
       const key = `${s.node.id}.${s.port}`;
+      if (isOpaque(s.type)) {
+        throw new CompileError(`${s.node.id}.${s.port} is a ${s.type} wire: it must stay on the ui side, but ` +
+          `${it.node.id}.${it.ins[it.src.indexOf(s)]} runs on the ${side(it) === 'dsp' ? 'audio' : side(it)} side`);
+      }
       if (!crossings.has(key)) crossings.set(key, { node: s.node, port: s.port, type: s.type, from: side(s.item), item: s.item });
     }
   }
@@ -593,9 +611,9 @@ export function compile(graph, lib, opts = {}) {
   };
 
   // Patch-level IO.
-  const params = [], triggers = [], cvIns = [], uiIns = [];
+  const params = [], triggers = [], cvIns = [], uiIns = [], notes = [];
   let nAudioIn = 0, nAudioOut = 0;
-  const outChannels = new Map();
+  const outChannels = new Map(), outNames = new Map();
   for (const n of flat.nodes) {
     const role = n.def.role;
     // Params, triggers and CV ins stay in the interface even when unused.
@@ -604,6 +622,7 @@ export function compile(graph, lib, opts = {}) {
     else if (role === 'param') params.push(n);
     else if (role === 'trigger') triggers.push(n);
     else if (role === 'cv') cvIns.push(n);
+    else if (role === 'note') notes.push(n);
     else if (n.type === 'io.audio_in') nAudioIn = Math.max(nAudioIn, (n.props.channel | 0) + 1);
     else if (n.type === 'io.audio_out') {
       const ch = n.props.channel | 0;
@@ -611,8 +630,12 @@ export function compile(graph, lib, opts = {}) {
         throw new CompileError(`two Audio Out nodes write channel ${ch} (${outChannels.get(ch)}, ${n.id}); mix them first`);
       }
       outChannels.set(ch, n.id);
+      outNames.set(ch, n.props.name || (ch === 0 ? 'OUT' : `OUT${ch + 1}`));
       nAudioOut = Math.max(nAudioOut, ch + 1);
     }
+  }
+  if (notes.length > 1) {
+    throw new CompileError(`a patch has at most one Note In (io.note), found ${notes.length}: ${notes.map((n) => n.id).join(', ')}`);
   }
   params.forEach((n, k) => (n.ioIndex = k));
   triggers.forEach((n, k) => (n.ioIndex = k));
@@ -643,6 +666,11 @@ export function compile(graph, lib, opts = {}) {
       else if (n.def.role === 'trigger') {
         lines.push(`const bool ${vname(n, 'trig')} = trig_[${n.ioIndex}];`);
         lines.push(`const float ${vname(n, 'velocity')} = vel_[${n.ioIndex}];`);
+      } else if (n.def.role === 'note') {
+        lines.push(`const float ${vname(n, 'pitch')} = note_pitch_;`);
+        lines.push(`const float ${vname(n, 'gate')} = note_gate_ ? 1.0f : 0.0f;`);
+        lines.push(`const float ${vname(n, 'velocity')} = note_vel_;`);
+        lines.push(`const bool ${vname(n, 'trig')} = note_trig_;`);
       } else if (n.def.role === 'cv') lines.push(`const float ${vname(n, 'volts')} = cv_[${n.ioIndex}];`);
       else if (n.def.role === 'uiin') {
         const src = { delta: 'uiDelta_', click: 'uiClick_', press: 'uiClick_', held: 'uiHeld_' };
@@ -706,6 +734,38 @@ export function compile(graph, lib, opts = {}) {
 
   // Collect includes, globals, sources, onInit from live nodes.
   const liveNodes = flat.nodes.filter((n) => n.items.some((i) => live.has(i)));
+  // Props a def marks "unique" (e.g. a sample player's library voice) may not
+  // repeat between live nodes of that type: two players on one voice would
+  // fight over its stream.
+  for (const n of liveNodes) {
+    for (const k of n.def.unique || []) {
+      const v = n.props[k] ?? n.def.props[k]?.default;
+      const other = liveNodes.find((m) => m !== n && m.type === n.type && (m.props[k] ?? m.def.props[k]?.default) === v);
+      if (other) {
+        throw new CompileError(`${n.id.split('__').pop()} and ${other.id.split('__').pop()} are both ${n.def.label}s with ` +
+          `${k} ${v}; give each its own ${k}`, n.where);
+      }
+    }
+  }
+  // A grid node (def "grid": true) gives the Patch a grid device and its API.
+  const usesGrid = liveNodes.some((n) => n.def.grid);
+  // A transport node (def "transport": true) gives the Patch an fd::Transport and Patch::transport().
+  const usesTransport = liveNodes.some((n) => n.def.transport);
+  // Per-target implementation files (def "targetSources": {target: [files]}):
+  // a node without an entry for the target being built is not available there.
+  const targetSources = {};
+  for (const n of liveNodes) {
+    const ts = n.def.targetSources;
+    if (!ts) continue;
+    if (opts.target && !ts[opts.target]) {
+      throw new CompileError(`${n.def.label || n.type} (node ${n.id.split('__').pop()}) is not available on the ` +
+        `${opts.target} target yet (it runs on: ${Object.keys(ts).join(', ')})`, n.where);
+    }
+    for (const [t, files] of Object.entries(ts)) {
+      const list = (targetSources[t] = targetSources[t] || []);
+      for (const f of files) if (!list.includes(f)) list.push(f);
+    }
+  }
   const includes = new Set(), globals = new Set(), sources = new Set(), onInit = new Set();
   for (const n of liveNodes) {
     const d = n.def;
@@ -714,6 +774,13 @@ export function compile(graph, lib, opts = {}) {
     (d.globals || []).forEach((g) => globals.add(g));
     (d.sources || []).forEach((s) => sources.add(s));
     (d.onInit || []).forEach((s) => onInit.add(s));
+  }
+  // Vendored trees that must come first on the include path (see vendor.mjs).
+  const vendor = resolveVendorTrees(liveNodes.map((n) => n.def), (m) => { throw new CompileError(m); });
+  if (vendor.sourceMap.size) {
+    const mapped = [...sources].map((s) => vendor.sourceMap.get(s) || s);
+    sources.clear();
+    mapped.forEach((s) => sources.add(s));
   }
 
   // Phases.
@@ -754,12 +821,15 @@ export function compile(graph, lib, opts = {}) {
   h.push(`// Do not edit: change the graph and recompile.`);
   h.push(`#ifndef ${guard}`, `#define ${guard}`, '');
   h.push('#include <math.h>', '#include "fd/fd.h"');
+  if (usesGrid) includes.add('fd/grid.h');
+  if (usesTransport) includes.add('fd/transport.h');
   for (const inc of [...includes].sort()) if (inc !== 'fd/fd.h') h.push(`#include "${inc}"`);
   h.push('', `namespace fdgen {`, `namespace ${name} {`, '');
   h.push('struct Patch {');
   h.push(`  static const int kNumParams = ${P};`);
   h.push(`  static const int kNumTriggers = ${T};`);
   h.push(`  static const int kNumCvIn = ${cvIns.length};`);
+  h.push(`  static const int kNumNotes = ${notes.length};   // io.note: 0 or 1`);
   h.push(`  static const int kNumAudioIn = ${nAudioIn};`);
   h.push(`  static const int kNumAudioOut = ${nAudioOut};`);
   h.push(`  static const fd::ParamInfo kParams[${Math.max(P, 1)}];`);
@@ -768,13 +838,32 @@ export function compile(graph, lib, opts = {}) {
   h.push(`  static const int kNumPages = ${pageNodes.length};`);
   h.push(`  static const fd::PageInfo kPages[${Math.max(pageNodes.length, 1)}];`);
   h.push(`  static const int kNumUiInputs = ${uiIns.length};`);
-  h.push(`  static const fd::UiInputInfo kUiInputs[${Math.max(uiIns.length, 1)}];`, '');
-  h.push('  void init(float sampleRate);');
+  h.push(`  static const fd::UiInputInfo kUiInputs[${Math.max(uiIns.length, 1)}];`);
+  h.push(`  static const bool kHasGrid = ${usesGrid};   // grid.in / grid.out nodes`);
+  h.push(`  static const bool kHasTransport = ${usesTransport};   // a seq.transport node`);
+  h.push(`  static const char* const kAudioOutNames[${Math.max(nAudioOut, 1)}];`, '');
+  h.push('  void init(float sampleRate, uint32_t seed = 0);');
   h.push('  void setParam(int i, float v) { if (i >= 0 && i < kNumParams) p_[i] = v; }');
   h.push('  float param(int i) const { return i >= 0 && i < kNumParams ? p_[i] : 0.0f; }');
   h.push('  void trigger(int i, float velocity) {');
   h.push('    if (i >= 0 && i < kNumTriggers) { trig_[i] = true; vel_[i] = velocity; }');
   h.push('  }');
+  if (notes.length) {
+    h.push('  // io.note (monophonic). note: MIDI semitones, 60 = C4, fractions allowed; vel 0..1.');
+    h.push('  // A legato noteOn changes pitch and velocity but does not fire trig.');
+    h.push('  void noteOn(float note, float vel, bool legato) {');
+    h.push('    note_pitch_ = note; note_vel_ = vel; note_gate_ = true; note_off_ = false;');
+    h.push('    if (!legato) note_trig_ = true;');
+    h.push('  }');
+    h.push('  // A note-off in the same block as its note-on drops the gate after that block.');
+    h.push('  void noteOff() { if (note_trig_) note_off_ = true; else note_gate_ = false; }');
+    h.push('  void setPitch(float note) { note_pitch_ = note; }');
+  } else {
+    h.push('  // No io.note in this patch: the note calls do nothing.');
+    h.push('  void noteOn(float, float, bool) {}');
+    h.push('  void noteOff() {}');
+    h.push('  void setPitch(float) {}');
+  }
   h.push('  // A CV input jack, in volts (held until the next call).');
   h.push('  void setCv(int i, float volts) { if (i >= 0 && i < kNumCvIn) cv_[i] = volts; }');
   h.push('  // n <= FD_MAX_BLOCK. in[kNumAudioIn][n], out[kNumAudioOut][n].');
@@ -788,14 +877,42 @@ export function compile(graph, lib, opts = {}) {
   h.push('    if (k < 0 || k >= kNumUiInputs) return;');
   h.push('    if (down && !uiHeld_[k]) uiClick_[k] = true;');
   h.push('    uiHeld_[k] = down;');
-  h.push('  }', '');
+  h.push('  }');
+  h.push('  // The shell clock in ms, read by script nodes (tick(ms)); set before ui().');
+  h.push('  void uiTime(uint32_t ms) { uiMs_ = ms; }');
+  if (usesGrid) {
+    h.push('  // Grid (fd/grid.h): call from the thread that calls ui(). 0-based, z 1 = press.');
+    h.push('  void gridSize(int cols, int rows) {');
+    h.push('    grid_.cols = cols < 1 ? 1 : cols > fd::kGridMaxW ? fd::kGridMaxW : cols;');
+    h.push('    grid_.rows = rows < 1 ? 1 : rows > fd::kGridMaxH ? fd::kGridMaxH : rows;');
+    h.push('  }');
+    h.push('  void gridKey(int x, int y, int z) { grid_.key(x, y, z); }');
+    h.push('  // LED levels 0..15 after ui(); dirty is set when they changed (the shell clears it).');
+    h.push('  fd::GridDevice& grid() { return grid_; }');
+  } else {
+    h.push('  // No grid nodes in this patch.');
+    h.push('  void gridSize(int, int) {}');
+    h.push('  void gridKey(int, int, int) {}');
+  }
+  if (usesTransport) {
+    h.push('  // The host clock (fd/transport.h): call at the start of every block, before process().');
+    h.push('  void transport(uint32_t tick, bool running) { transport_.tick = tick; transport_.running = running; }');
+  } else {
+    h.push('  // No transport node in this patch.');
+    h.push('  void transport(uint32_t, bool) {}');
+  }
+  h.push('');
   h.push('  fd::Context ctx_;');
   h.push(`  float p_[${Math.max(P, 1)}];`);
   h.push(`  bool trig_[${Math.max(T, 1)}];`);
   h.push(`  float vel_[${Math.max(T, 1)}];`);
   h.push(`  float cv_[${Math.max(cvIns.length, 1)}];`);
+  if (notes.length) h.push('  float note_pitch_, note_vel_;', '  bool note_gate_, note_trig_, note_off_;');
   const U = Math.max(uiIns.length, 1);
   h.push(`  int uiDelta_[${U}];`, `  bool uiClick_[${U}];`, `  bool uiHeld_[${U}];`);
+  h.push('  uint32_t uiMs_;');
+  if (usesGrid) h.push('  fd::GridDevice grid_;');
+  if (usesTransport) h.push('  fd::Transport transport_;');
   if (crossings.size) {
     h.push('', '  // Values crossing between process() and ui()');
     for (const x of crossings.values()) h.push(`  ${cType(x.type)} ${rname(x.node, x.port)};`);
@@ -837,15 +954,21 @@ export function compile(graph, lib, opts = {}) {
   c.push(`const fd::UiInputInfo Patch::kUiInputs[${Math.max(uiIns.length, 1)}] = {`);
   if (!uiIns.length) c.push('  {"", 0},');
   for (const n of uiIns) c.push(`  {${cstr(n.props.name)}, ${n.type === 'ui.button' ? 1 : 0}},`);
-  c.push('};', '');
+  c.push('};');
+  c.push(`const char* const Patch::kAudioOutNames[${Math.max(nAudioOut, 1)}] = {` +
+    (nAudioOut ? Array.from({ length: nAudioOut }, (_, ch) => cstr(outNames.get(ch) || '')).join(', ') : '""') + '};', '');
 
-  c.push('void Patch::init(float sampleRate) {');
-  c.push('  ctx_.sampleRate = sampleRate;', '  ctx_.maxBlock = FD_MAX_BLOCK;');
+  c.push('void Patch::init(float sampleRate, uint32_t seed) {');
+  c.push('  ctx_.sampleRate = sampleRate;', '  ctx_.maxBlock = FD_MAX_BLOCK;', '  ctx_.seed = seed;');
   for (const s of onInit) c.push(`  ${s}`);
   c.push('  for (int k = 0; k < kNumParams; ++k) p_[k] = kParams[k].def;');
   c.push('  for (int k = 0; k < kNumTriggers; ++k) { trig_[k] = false; vel_[k] = 0.0f; }');
   c.push('  for (int k = 0; k < kNumCvIn; ++k) cv_[k] = 0.0f;');
+  if (notes.length) c.push('  note_pitch_ = 60.0f; note_vel_ = 0.0f; note_gate_ = false; note_trig_ = false; note_off_ = false;');
   c.push('  for (int k = 0; k < kNumUiInputs; ++k) { uiDelta_[k] = 0; uiClick_[k] = false; uiHeld_[k] = false; }');
+  c.push('  uiMs_ = 0;');
+  if (usesGrid) c.push('  grid_.reset();');
+  if (usesTransport) c.push('  transport_ = fd::Transport();');
   for (const x of crossings.values()) c.push(`  ${rname(x.node, x.port)} = ${x.type === 'float' ? '0.0f' : x.type === 'int' ? '0' : 'false'};`);
   for (const n of liveNodes) if (n.def.kind === 'cpp') c.push(`  ${n.cid}.init(ctx_);`);
   if (initItems.length) {
@@ -882,10 +1005,12 @@ export function compile(graph, lib, opts = {}) {
     emitBlocks(sg);
   }
   c.push('  for (int k = 0; k < kNumTriggers; ++k) trig_[k] = false;');
+  if (notes.length) c.push('  note_trig_ = false;', '  if (note_off_) { note_gate_ = false; note_off_ = false; }');
   c.push('}', '');
 
   c.push('void Patch::ui(fd::Canvas* const* pages, bool allPages) {');
   c.push('  (void)pages; (void)allPages;');
+  if (usesGrid) c.push('  grid_.beginFrame();');
   const fromDsp = snapshots('dsp');
   if (fromDsp.length) c.push('  // from the audio side (latest values)', ...fromDsp.map((l) => `  ${l}`));
   for (const it of uiItems) for (const l of emitItem(it, false)) c.push(`  ${l}`);
@@ -930,6 +1055,7 @@ export function compile(graph, lib, opts = {}) {
       params: params.map((n) => ({ ...n.props, id: n.id, widget: n.def.widget || 'param' })),
       triggers: triggers.map((n) => ({ name: n.props.name, id: n.id, widget: n.def.widget || 'trigger' })),
       cvIns: cvIns.map((n) => ({ name: n.props.name, id: n.id, mode: n.props.mode })),
+      note: notes.length ? { id: notes[0].id, name: notes[0].props.name, gateWired: flat.edges.some((e) => e.from[0] === notes[0].id && e.from[1] === 'gate' && liveNodes.some((n) => n.id === e.to[0])) } : null,
       pages: pageNodes.map((n) => {
         const [w, hh] = SCREENS[n.props.screen] || SCREENS.nt_256x64;
         return { id: n.id, title: n.props.title, w, h: hh, showOn: n.props.show_on | 0 };
@@ -937,6 +1063,10 @@ export function compile(graph, lib, opts = {}) {
       uiInputs: uiIns.map((n) => ({ name: n.props.name, id: n.id, kind: n.type === 'ui.button' ? 'button' : 'encoder' })),
       audioIn: nAudioIn,
       audioOut: nAudioOut,
+      audioOutNames: Array.from({ length: nAudioOut }, (_, ch) => outNames.get(ch) || ''),
+      grid: usesGrid,
+      transport: usesTransport,
+      targetSources,
       nodeRates,
       flatRates,
       stats: {
@@ -949,6 +1079,7 @@ export function compile(graph, lib, opts = {}) {
         sampleLoops: nSeg,
       },
       sources: [...sources],
+      includeDirs: vendor.includeDirs,
       licenses: licensesOf([...liveNodes.map((n) => n.def), ...flat.subgraphDefs]),
     },
   };

@@ -1,0 +1,47 @@
+{
+  "format": "fd-graph/1",
+  "name": "mlr",
+  "label": "MLR (grid sample cutter)",
+  "doc": "An mlr-style sample cutter: a Lua app (scripts/apps/mlr.lua) gets the grid's keys, draws its LEDs and drives four sample players. Quantised jumps land on the host transport's 16ths (the Hermod's clock; in the preview, score lines bpm / run). The players' mix and each track go to separate outputs, so a host can offer MIX or one output per track. Samples: node tools/make_demo_samples.mjs (build/samples), or score line 'samples <dir>'.",
+  "targets": {"hermod": {"file": "MLR", "name": "MLR"}},
+  "frames": [
+    {"id": "grid", "title": "Grid keys in (and a hardware MENU button)", "color": "#e0a030", "x": 16, "y": 8, "w": 760, "h": 112},
+    {"id": "app", "title": "App: the MLR script draws the grid and drives the players", "color": "#c070e0", "x": 16, "y": 136, "w": 760, "h": 152},
+    {"id": "voices", "title": "Voices: one sample player per track, jumps quantised to the clock", "color": "#4fa3ff", "x": 16, "y": 304, "w": 760, "h": 176},
+    {"id": "outs", "title": "Outputs: the mix and one stem per track", "color": "#50c080", "x": 16, "y": 496, "w": 760, "h": 152}
+  ],
+  "nodes": {
+    "grid_in":  {"type": "grid.in", "pos": [248, 48]},
+    "menu_btn": {"type": "ui.button", "props": {"name": "MENU"}, "pos": [400, 48]},
+
+    "mlr":      {"type": "app.mlr", "pos": [248, 184]},
+    "grid_out": {"type": "grid.out", "pos": [600, 232]},
+
+    "clock": {"type": "seq.transport", "pos": [40, 384]},
+    "p1": {"type": "sample.player", "props": {"voice": 0}, "pos": [216, 368]},
+    "p2": {"type": "sample.player", "props": {"voice": 1}, "pos": [352, 368]},
+    "p3": {"type": "sample.player", "props": {"voice": 2}, "pos": [488, 368]},
+    "p4": {"type": "sample.player", "props": {"voice": 3}, "pos": [624, 368]},
+
+    "mix":     {"type": "mix.sum4", "values": {"ga": 0.7, "gb": 0.7, "gc": 0.7, "gd": 0.7}, "pos": [40, 544]},
+    "out_mix": {"type": "io.audio_out", "props": {"channel": 0, "name": "MIX"}, "pos": [40, 600]},
+    "out_t1":  {"type": "io.audio_out", "props": {"channel": 1, "name": "T1"}, "pos": [216, 600]},
+    "out_t2":  {"type": "io.audio_out", "props": {"channel": 2, "name": "T2"}, "pos": [352, 600]},
+    "out_t3":  {"type": "io.audio_out", "props": {"channel": 3, "name": "T3"}, "pos": [488, 600]},
+    "out_t4":  {"type": "io.audio_out", "props": {"channel": 4, "name": "T4"}, "pos": [624, 600]}
+  },
+  "edges": [
+    ["grid_in.keys", "mlr.keys"],
+    ["menu_btn.held", "mlr.menu"],
+    ["mlr.leds", "grid_out.leds"],
+
+    ["mlr.cmd1", "p1.cmd"], ["mlr.cmd2", "p2.cmd"], ["mlr.cmd3", "p3.cmd"], ["mlr.cmd4", "p4.cmd"],
+    ["p1.pos", "mlr.pos1"], ["p2.pos", "mlr.pos2"], ["p3.pos", "mlr.pos3"], ["p4.pos", "mlr.pos4"],
+
+    ["clock.step", "p1.clock"], ["clock.step", "p2.clock"], ["clock.step", "p3.clock"], ["clock.step", "p4.clock"],
+
+    ["p1.out", "mix.a"], ["p2.out", "mix.b"], ["p3.out", "mix.c"], ["p4.out", "mix.d"],
+    ["mix.out", "out_mix.in"],
+    ["p1.out", "out_t1.in"], ["p2.out", "out_t2.in"], ["p3.out", "out_t3.in"], ["p4.out", "out_t4.in"]
+  ]
+}

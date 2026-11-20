@@ -103,6 +103,7 @@ function titleOf(n) {
   if (!d) return `? ${n.type}`;
   const p = n.props || {};
   if (d.role === 'param' || d.role === 'trigger') return `${d.label}: ${p.name ?? d.props.name.default}`;
+  if (n.type === 'io.audio_out' && p.name) return `${d.label}: ${p.name}`;
   if (n.type === 'io.audio_out' || n.type === 'io.audio_in') return `${d.label} ${(p.channel ?? 0) + 1}`;
   if (d.kind === 'inlet' || d.kind === 'outlet') return `${d.label}: ${p.name ?? ''}`;
   if (d.kind === 'send' || d.kind === 'receive') return `${d.kind === 'send' ? '▸' : '◂'} ${p.name ?? d.props.name.default}${p.public ? ' ⁎' : ''}`;
@@ -1852,6 +1853,16 @@ function buildScore() {
       });
     }
   });
+  // io.note: a simple default arpeggio, one note per beat, gate for 3 of its 4 steps.
+  if (S.info.note) {
+    const notes = [48, 52, 55, 60];
+    for (let b = 0; b < bars; ++b) {
+      notes.forEach((nn, k) => {
+        const t0 = (b * STEPS + k * (STEPS / 4)) * stepSec;
+        L.push(`${t0.toFixed(6)} noteon ${nn} ${k === 0 ? 1.0 : 0.8}`, `${(t0 + 3 * stepSec).toFixed(6)} noteoff`);
+      });
+    }
+  }
   return L.join('\n') + '\n';
 }
 

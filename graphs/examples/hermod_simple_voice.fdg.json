@@ -1,0 +1,49 @@
+{
+  "format": "fd-graph/1",
+  "name": "hermod_simple_voice",
+  "label": "Simple Voice",
+  "doc": "A minimal Hermod voice: Note In -> saw -> state variable lowpass -> decay envelope on the VCA. Builds for the host preview (plays a default arpeggio) and for the Hermod (fdc build --target hermod gives SIMPLEV.HXP).",
+  "targets": {
+    "hermod": {
+      "file": "SIMPLEV",
+      "name": "Simple Voice",
+      "author": "FirmwareDesigner",
+      "groups": [["Cutoff", "Res"], ["Decay", "Level"]],
+      "groupNames": ["FILT", "ENV"]
+    }
+  },
+  "nodes": {
+    "note":   {"type": "io.note", "props": {"name": "Note"}, "pos": [40, 40]},
+    "cutoff": {"type": "io.param", "props": {"name": "Cutoff", "min": 100, "max": 8000, "default": 1800, "unit": "hz", "decimals": 0}, "pos": [260, 40]},
+    "res":    {"type": "io.param", "props": {"name": "Res", "min": 0.5, "max": 10, "default": 2, "decimals": 2}, "pos": [380, 40]},
+    "decay":  {"type": "io.param", "props": {"name": "Decay", "min": 0.05, "max": 3, "default": 0.5, "unit": "seconds", "decimals": 2}, "pos": [500, 40]},
+    "level":  {"type": "io.param", "props": {"name": "Level", "min": 0, "max": 1, "default": 0.8, "unit": "percent", "decimals": 2}, "pos": [620, 40]},
+
+    "f0":     {"type": "math.note_to_f0", "pos": [40, 140]},
+    "ph":     {"type": "osc.phasor", "pos": [40, 220]},
+    "saw":    {"type": "core.code", "props": {"code": "out y = phase * 2 - 1"}, "pos": [40, 300]},
+    "cf":     {"type": "math.hz_to_f0", "pos": [260, 140]},
+    "flt":    {"type": "filter.svf", "pos": [40, 380]},
+    "dt":     {"type": "env.decay_time", "pos": [500, 140]},
+    "env":    {"type": "env.exp_decay", "pos": [500, 220]},
+    "vca":    {"type": "core.code", "props": {"code": "out y = x * env * level * 3"}, "pos": [40, 480]},
+    "out":    {"type": "io.audio_out", "props": {"channel": 0}, "pos": [40, 580]}
+  },
+  "edges": [
+    ["note.pitch", "f0.note"],
+    ["f0.out", "ph.f"],
+    ["ph.phase", "saw.phase"],
+    ["cutoff.value", "cf.hz"],
+    ["cf.out", "flt.f"],
+    ["res.value", "flt.q"],
+    ["saw.y", "flt.in"],
+    ["decay.value", "dt.seconds"],
+    ["dt.coef", "env.coef"],
+    ["note.trig", "env.trig"],
+    ["note.velocity", "env.start"],
+    ["flt.lp", "vca.x"],
+    ["env.out", "vca.env"],
+    ["level.value", "vca.level"],
+    ["vca.y", "out.in"]
+  ]
+}

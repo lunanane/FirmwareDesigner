@@ -17,6 +17,7 @@ export function loadConfig() {
     ntApiDir: 'E:/claude/DistingNT-CustomAlgos/distingNT_API',
     arplusDir: 'E:/claude/arplus-drums',
     libDaisyDir: 'E:/claude/arplus-drums/libDaisy',
+    hermodDir: 'E:/claude/_hermod_firmware/fw/hermod',   // hermod target: src/plugin/hxp_abi.h
     hostCxx: 'g++',
     armCxx: 'arm-none-eabi-g++',
   };
@@ -44,10 +45,12 @@ export function readGraph(file) {
 }
 
 // Compile a graph object and write <outDir>/<name>.h/.cpp.
-export function generate(graph, outDir, { lib, source } = {}) {
+// target: the target being built; nodes with "targetSources" but none for it
+// are refused by the compiler.
+export function generate(graph, outDir, { lib, source, target } = {}) {
   lib = lib || loadLibrary(ROOT);
   if (lib.errors.length) throw new Error('node library errors:\n  ' + lib.errors.join('\n  '));
-  const result = compile(graph, lib, { source });
+  const result = compile(graph, lib, { source, target });
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, `${result.name}.h`), result.header);
   fs.writeFileSync(path.join(outDir, `${result.name}.cpp`), result.source);
@@ -82,8 +85,13 @@ export function run(cmd, args, opts = {}) {
   return { ok: r.status === 0, log, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
-export const includeFlags = (extra = []) =>
-  [...INCLUDE_DIRS.map((d) => path.join(ROOT, d)), ...extra].map((d) => `-I${d}`);
+// `front`: repo-relative directories that go before INCLUDE_DIRS, i.e.
+// generate()'s result.info.includeDirs (nodes that declare "includeDirs",
+// e.g. the full Plaits tree: its upstream #include "plaits/..." lines must
+// find third_party/mi_plaits before the drum subset in third_party/mi_drums;
+// see tools/fdc/vendor.mjs).
+export const includeFlags = (extra = [], front = []) =>
+  [...front.map((d) => path.join(ROOT, d)), ...INCLUDE_DIRS.map((d) => path.join(ROOT, d)), ...extra].map((d) => `-I${d}`);
 
 // One line for build logs: which licences beyond the tool's own the built
 // firmware carries, and because of which nodes.

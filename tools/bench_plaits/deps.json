@@ -1,0 +1,172 @@
+{
+ "va_vcf": [
+  "third_party/mi_plaits/plaits/dsp/engine2/virtual_analog_vcf_engine.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "phase_distortion": [
+  "third_party/mi_plaits/plaits/dsp/engine2/phase_distortion_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "six_op_a": [
+  "third_party/mi_plaits/plaits/dsp/engine2/six_op_engine.cc",
+  "third_party/mi_plaits/plaits/dsp/fm/algorithms.cc",
+  "third_party/mi_plaits/plaits/dsp/fm/dx_units.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "six_op_b": [
+  "third_party/mi_plaits/plaits/dsp/engine2/six_op_engine.cc",
+  "third_party/mi_plaits/plaits/dsp/fm/algorithms.cc",
+  "third_party/mi_plaits/plaits/dsp/fm/dx_units.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "six_op_c": [
+  "third_party/mi_plaits/plaits/dsp/engine2/six_op_engine.cc",
+  "third_party/mi_plaits/plaits/dsp/fm/algorithms.cc",
+  "third_party/mi_plaits/plaits/dsp/fm/dx_units.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "wave_terrain": [
+  "third_party/mi_plaits/plaits/dsp/engine2/wave_terrain_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "string_machine": [
+  "third_party/mi_plaits/plaits/dsp/chords/chord_bank.cc",
+  "third_party/mi_plaits/plaits/dsp/engine2/string_machine_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "chiptune": [
+  "third_party/mi_plaits/plaits/dsp/chords/chord_bank.cc",
+  "third_party/mi_plaits/plaits/dsp/engine2/chiptune_engine.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "va": [
+  "third_party/mi_plaits/plaits/dsp/engine/virtual_analog_engine.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "waveshaping": [
+  "third_party/mi_plaits/plaits/dsp/engine/waveshaping_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "fm": [
+  "third_party/mi_plaits/plaits/dsp/engine/fm_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "grain": [
+  "third_party/mi_plaits/plaits/dsp/engine/grain_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "additive": [
+  "third_party/mi_plaits/plaits/dsp/engine/additive_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "wavetable": [
+  "third_party/mi_plaits/plaits/dsp/engine/wavetable_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "chord": [
+  "third_party/mi_plaits/plaits/dsp/chords/chord_bank.cc",
+  "third_party/mi_plaits/plaits/dsp/engine/chord_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc"
+ ],
+ "speech": [
+  "third_party/mi_plaits/plaits/dsp/engine/speech_engine.cc",
+  "third_party/mi_plaits/plaits/dsp/speech/lpc_speech_synth.cc",
+  "third_party/mi_plaits/plaits/dsp/speech/lpc_speech_synth_controller.cc",
+  "third_party/mi_plaits/plaits/dsp/speech/lpc_speech_synth_phonemes.cc",
+  "third_party/mi_plaits/plaits/dsp/speech/lpc_speech_synth_words.cc",
+  "third_party/mi_plaits/plaits/dsp/speech/naive_speech_synth.cc",
+  "third_party/mi_plaits/plaits/dsp/speech/sam_speech_synth.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "swarm": [
+  "third_party/mi_plaits/plaits/dsp/engine/swarm_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "noise": [
+  "third_party/mi_plaits/plaits/dsp/engine/noise_engine.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "particle": [
+  "third_party/mi_plaits/plaits/dsp/engine/particle_engine.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "string": [
+  "third_party/mi_plaits/plaits/dsp/engine/string_engine.cc",
+  "third_party/mi_plaits/plaits/dsp/physical_modelling/string.cc",
+  "third_party/mi_plaits/plaits/dsp/physical_modelling/string_voice.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "modal": [
+  "third_party/mi_plaits/plaits/dsp/engine/modal_engine.cc",
+  "third_party/mi_plaits/plaits/dsp/physical_modelling/modal_voice.cc",
+  "third_party/mi_plaits/plaits/dsp/physical_modelling/resonator.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "bass_drum": [
+  "third_party/mi_plaits/plaits/dsp/engine/bass_drum_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "snare_drum": [
+  "third_party/mi_plaits/plaits/dsp/engine/snare_drum_engine.cc",
+  "third_party/mi_plaits/plaits/resources.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ],
+ "hi_hat": [
+  "third_party/mi_plaits/plaits/dsp/engine/hi_hat_engine.cc",
+  "third_party/mi_plaits/plaits_fd/rate.cc",
+  "third_party/mi_plaits/stmlib/dsp/units.cc",
+  "third_party/mi_plaits/stmlib/utils/random.cc"
+ ]
+}

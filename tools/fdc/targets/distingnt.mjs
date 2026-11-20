@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { requireNoNote } from './common.mjs';
 import { ROOT, generate, writeMain, run, includeFlags, loadConfig } from '../project.mjs';
 
 export const name = 'distingnt';
@@ -84,7 +85,8 @@ export function build(graph, outDir, opts = {}) {
   if (!fs.existsSync(path.join(api, 'distingnt', 'api.h'))) {
     return { ok: false, log: `disting NT API not found at ${api} (set ntApiDir in fd.config.json)` };
   }
-  const result = generate(graph, outDir, opts);
+  const result = generate(graph, outDir, { ...opts, target: name });
+  requireNoNote(result, 'distingnt');
   const g = glue(graph, result.info);
   fs.writeFileSync(path.join(outDir, 'nt_glue.h'), g.text);
   const main = writeMain(outDir, result.name, 'targets/distingnt/nt_plugin.cpp', { glue: ['<distingnt/api.h>', 'nt_glue.h'] });
@@ -97,7 +99,7 @@ export function build(graph, outDir, opts = {}) {
   const r = run(cfg.armCxx, [
     '-std=gnu++17', ...cpu, '-fno-rtti', '-fno-exceptions', '-Os', '-fPIC', '-Wall',
     '-Wno-unused-variable', '-Wno-unused-but-set-variable', '-Wno-missing-field-initializers',
-    `-I${api}`, ...includeFlags([outDir]), '-c', main, '-o', compiled,
+    `-I${api}`, ...includeFlags([outDir], result.info.includeDirs), '-c', main, '-o', compiled,
   ]);
   if (!r.ok) return { ...r, result };
   const nmTool = cfg.armCxx.replace(/g\+\+$|c\+\+$/, 'nm');

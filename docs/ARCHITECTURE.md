@@ -72,6 +72,7 @@ runs on the hardware.
 | `trig`  | `bool`  | an event. A control-rate trigger read by an audio-rate input is true on sample 0 of the block only (`trig && i == 0`), which is how Plaits handles triggers. |
 | `bool`  | `bool`  | a level (gate, comparison) |
 | `int`   | `int`   | counts, modes |
+| `keys`, `leds`, `play` | `const fd::GridKeys*`, `const fd::GridLeds*`, `fd::PlayCmd` | grid key events, an LED frame, sample-player commands: ui rate only, connect to their own type only ([GRID_APPS.md](GRID_APPS.md)) |
 
 Conversions are implicit: bool → float gives 0/1, float → bool is `>= 0.5`.
 An audio-rate signal into a *block* node's input is sampled once per block:
@@ -88,6 +89,7 @@ Mutable Instruments' code. Use `math.hz_to_f0` / `math.note_to_f0` at the edge.
 | `io.param`      | control | NT: a parameter (int16 with scaling). ArPlus: a pot or CV, from `targets.arplus.bind`. Preview: a slider. |
 | `io.trigger`    | control | NT: CV bus edge (sample-accurate) and MIDI note C1+. ArPlus: a gate or CV input. Preview: a step-sequencer row. |
 | `io.cv_in`      | control | A CV jack, in volts (`Patch::setCv`). NT: a CV input bus. Daisy, ArPlus and AMYboard: a CV jack (`cv:N`). Preview: a test signal (gates, clock, V/oct note lines, random, envelope, LFO, constant). The node draws it instantly from a JS twin of `sim.stimulus` that matches the C++ bit for bit (`test/stimulus.mjs`). On the node: click a chip to pick a signal, click the rate to step through tempo divisions, drag on the signal for level / transpose (vertical) and shape (horizontal), click the jack to unplug. |
+| `io.note`       | control | A monophonic note input: `pitch` (MIDI semitones), `gate`, `velocity`, `trig`; `Patch::noteOn / noteOff / setPitch`. Hermod: the voice's notes. Preview: a default arpeggio. Other targets reject it. |
 | `io.audio_in`   | audio   | NT: an input bus. ArPlus: audio in. Preview: a 110 Hz sine. |
 | `io.audio_out`  | audio   | NT: an output bus with add/replace mode. ArPlus: L/R out. |
 
@@ -99,7 +101,7 @@ struct Patch {
   static const int kNumParams, kNumTriggers, kNumAudioIn, kNumAudioOut;
   static const fd::ParamInfo kParams[];      // name, min, max, default, unit
   static const fd::TriggerInfo kTriggers[];
-  void init(float sampleRate);
+  void init(float sampleRate, uint32_t seed = 0);  // seed: per-instance (fd::Context::seed), default 0
   void setParam(int i, float value);         // real units
   void trigger(int i, float velocity);       // fires at the next process()
   void process(const float* const* in, float* const* out, int n);   // n <= FD_MAX_BLOCK

@@ -26,10 +26,24 @@
 
 namespace fd {
 
+// Orders memory between the ui side (main loop) and the audio side (an
+// interrupt or another thread): nodes that hand data across write it, then
+// Barrier(), then publish the index / sequence number that makes it visible.
+FD_INLINE void Barrier() {
+#if defined(__arm__)
+  __asm volatile("dmb" ::: "memory");
+#else
+  __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#endif
+}
+
 // Handed to every node's init().
 struct Context {
   float sampleRate;
   int maxBlock;
+  // Per-instance random seed, 0 = none. Nodes with a "seed" prop add it to the prop (hxv.*), so identical
+  // plugin instances (poly voices) get distinct noise / LFO / drift state. Set by Patch::init(sr, seed).
+  uint32_t seed = 0;
 };
 
 // Units understood by target shells (NT parameter units, editor display).

@@ -107,7 +107,7 @@ async function api(req, res, url) {
   if (route === '/api/library' && req.method === 'GET') return send(res, 200, libraryForEditor(loadLibrary(ROOT)));
   if (route === '/api/graphs' && req.method === 'GET') return send(res, 200, { graphs: listGraphs() });
   if (route === '/api/targets' && req.method === 'GET') {
-    return send(res, 200, { targets: [{ name: 'distingnt', title: 'disting NT (plugin)' }, ...listBoards().map((b) => ({ name: b.name, title: b.title, doc: b.doc }))] });
+    return send(res, 200, { targets: [{ name: 'distingnt', title: 'disting NT (plugin)' }, { name: 'hermod', title: 'Hermod voice (.HXP)' }, ...listBoards().map((b) => ({ name: b.name, title: b.title, doc: b.doc }))] });
   }
   if (route === '/api/graph' && req.method === 'GET') {
     return send(res, 200, JSON.parse(fs.readFileSync(graphPath(q.get('path')), 'utf8')));

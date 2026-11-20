@@ -8,9 +8,10 @@ import * as arplus from './arplus.mjs';
 import * as daisy from './daisy.mjs';
 import * as amyboard from './amyboard.mjs';
 import * as melon from './melon.mjs';
+import * as hermod from './hermod.mjs';
 import { loadBoard, listBoards } from '../boards.mjs';
 
-export const FIXED = { host, distingnt, arplus, amyboard, melon };
+export const FIXED = { host, distingnt, arplus, amyboard, melon, hermod };
 
 // -> {target, name, opts} or null. name is the build directory / graph
 // "targets" key.

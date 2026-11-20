@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { generate, writeMain, run, includeFlags, loadConfig } from '../project.mjs';
-import { NONE, Pool, bindMap, bindingTable, range, slash } from './common.mjs';
+import { NONE, Pool, bindMap, bindingTable, requireNoNote, range, slash } from './common.mjs';
 import { loadBoard } from '../boards.mjs';
 
 export const name = 'melon';
@@ -84,7 +84,8 @@ export function build(graph, outDir, opts = {}) {
   // arduino-cli wants <dir>/<name>/<name>.ino and compiles every .cpp in the
   // sketch folder, so the generated patch lives next to it in gen/.
   const gen = path.join(outDir, 'gen');
-  const result = generate(graph, gen, opts);
+  const result = generate(graph, gen, { ...opts, target: name });
+  requireNoNote(result, 'melon');
   let b;
   try { b = bindings(graph, result.info, board); } catch (e) { return { ok: false, log: e.message, result }; }
   fs.writeFileSync(path.join(gen, 'melon_bindings.h'), b.text);
@@ -98,7 +99,7 @@ export function build(graph, outDir, opts = {}) {
     patch: slash(path.join(gen, `${result.name}.cpp`)), glue: [slash(path.join(gen, 'melon_bindings.h'))],
   });
   // TEST selects stmlib's portable code paths (no ARMv7E-M inline assembly).
-  const flags = ['-DTEST', ...includeFlags([gen]).map(slash), '-Wno-unused-variable', '-Wno-unused-function',
+  const flags = ['-DTEST', ...includeFlags([gen], result.info.includeDirs).map(slash), '-Wno-unused-variable', '-Wno-unused-function',
     '-Wno-missing-field-initializers', '-Wno-unused-but-set-variable'].join(' ');
   const out = path.join(outDir, 'build');
   const uf2 = path.join(out, `${sketchName}.ino.uf2`);

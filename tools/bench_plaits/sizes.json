@@ -1,0 +1,98 @@
+{
+ "va_vcf": {
+  "sizeof_host": 160,
+  "alloc": 0
+ },
+ "phase_distortion": {
+  "sizeof_host": 112,
+  "alloc": 384
+ },
+ "six_op_a": {
+  "sizeof_host": 5896,
+  "alloc": 5568
+ },
+ "six_op_b": {
+  "sizeof_host": 5896,
+  "alloc": 5568
+ },
+ "six_op_c": {
+  "sizeof_host": 5896,
+  "alloc": 5568
+ },
+ "wave_terrain": {
+  "sizeof_host": 64,
+  "alloc": 384
+ },
+ "string_machine": {
+  "sizeof_host": 304,
+  "alloc": 4332
+ },
+ "chiptune": {
+  "sizeof_host": 264,
+  "alloc": 236
+ },
+ "va": {
+  "sizeof_host": 184,
+  "alloc": 96
+ },
+ "waveshaping": {
+  "sizeof_host": 88,
+  "alloc": 0
+ },
+ "fm": {
+  "sizeof_host": 64,
+  "alloc": 0
+ },
+ "grain": {
+  "sizeof_host": 136,
+  "alloc": 0
+ },
+ "additive": {
+  "sizeof_host": 200,
+  "alloc": 144
+ },
+ "wavetable": {
+  "sizeof_host": 80,
+  "alloc": 512
+ },
+ "chord": {
+  "sizeof_host": 376,
+  "alloc": 236
+ },
+ "speech": {
+  "sizeof_host": 472,
+  "alloc": 14656
+ },
+ "swarm": {
+  "sizeof_host": 32,
+  "alloc": 512
+ },
+ "noise": {
+  "sizeof_host": 136,
+  "alloc": 96
+ },
+ "particle": {
+  "sizeof_host": 248,
+  "alloc": 16384
+ },
+ "string": {
+  "sizeof_host": 432,
+  "alloc": 15520
+ },
+ "modal": {
+  "sizeof_host": 336,
+  "alloc": 96
+ },
+ "bass_drum": {
+  "sizeof_host": 192,
+  "alloc": 0
+ },
+ "snare_drum": {
+  "sizeof_host": 296,
+  "alloc": 0
+ },
+ "hi_hat": {
+  "sizeof_host": 336,
+  "alloc": 192
+ }
+}
