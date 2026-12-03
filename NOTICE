@@ -1,0 +1,34 @@
+Required Notice: Copyright Luna Nane (https://github.com/lunanane/FirmwareDesigner)
+
+FirmwareDesigner is licensed under the PolyForm Noncommercial License 1.0.0,
+in LICENSE. That covers everything in this repository that is not listed
+below: the compiler, the editor, the runtime, the nodes, the graphs, the
+target shells, the HXV synth voice (third_party/hxv), the tools and the
+documentation.
+
+In short, and only as a summary -- LICENSE is what counts: you may use, study,
+change and share this for any noncommercial purpose. Commercial use, which
+includes selling hardware or firmware built with it, needs a separate licence
+from the copyright holder.
+
+
+Third-party files
+-----------------
+
+These are not covered by LICENSE. Each stays under its own terms; the full
+texts are in the files themselves or in the ATTRIBUTION.md next to them.
+
+third_party/mi_plaits, mi_drums, mi_elements, mi_peaks, mi_braids
+    Mutable Instruments firmware and stmlib, MIT License,
+    Copyright Emilie Gillet.
+
+third_party/felucca_mit
+    Physical models from Felucca and DaisySP, MIT License,
+    Copyright 2020 Electrosmith, Corp, Emilie Gillet; fixed-point port
+    2026 Leo Kuroshita, Huegelton Instruments.
+
+third_party/lua
+    Lua 5.4.7, MIT License, Copyright 1994-2024 Lua.org, PUC-Rio.
+
+gpl/
+    Reserved for GPL-3.0-only nodes (gpl/LICENSE). It holds no nodes today.
